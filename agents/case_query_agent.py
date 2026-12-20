@@ -321,8 +321,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
         # ── 5.1 抓取网页内容（异步）──────────────────────────────
         if case.get("url"):
             initial_content = await async_fetch_with_fallback(
-                case["url"], max_length=30000, min_length=100,
-                fallback_text=case.get("snippet", ""),
+                case["url"], max_length=30000, fallback_text=case.get("snippet", ""),
             )
             print(f"    📄 抓取内容: {len(initial_content)} 字符")
         else:

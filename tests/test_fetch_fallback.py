@@ -108,6 +108,29 @@ def test_async_short_primary_then_failed_alternative_falls_to_fallback_text(fetc
     assert out == "snippet"
 
 
+def test_async_default_threshold_matches_downstream_minimum(fetchers):
+    """两套编排共用同一个默认阈值：不足 2000 字就换备用方法（下游本来就会丢掉 <2000 的案例）。"""
+    from services.fetch_service import async_fetch_with_fallback
+
+    calls, state = fetchers
+    state["primary"] = "x" * 1500
+    state["alternative"] = "y" * 3000
+    out = asyncio.run(async_fetch_with_fallback("u", max_length=30000, fallback_text="snippet"))
+    assert out == "y" * 3000
+    assert calls == {"primary": 1, "alternative": 1}
+
+
+def test_call_sites_do_not_override_the_fetch_threshold():
+    import os
+    import re
+
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for rel in ("agents/case_query_agent.py", "plan_execute/sub_agents.py"):
+        with open(os.path.join(repo, rel), encoding="utf-8") as f:
+            src = f.read()
+        assert not re.search(r"fetch_with_fallback\([^)]*min_length=", src, re.S), f"{rel} 自己传了阈值"
+
+
 def _fetch_call_sites():
     files = [os.path.join(REPO, "tools", "deep_research.py")]
     for sub in ("agents", "plan_execute"):

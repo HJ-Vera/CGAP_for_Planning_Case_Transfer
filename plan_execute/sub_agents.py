@@ -398,7 +398,7 @@ def _exec_deep_research_case(state: PlanExecuteState, task: SubTask) -> Dict:
             initial_content = ""
             if url:
                 initial_content = fetch_with_fallback(
-                    url, max_length=30000, min_length=2000, fallback_text=snippet,
+                    url, max_length=30000, fallback_text=snippet,
                 )
                 print(f"    📄 抓取内容: {len(initial_content)} 字符")
 
@@ -442,7 +442,7 @@ def _exec_deep_research_case(state: PlanExecuteState, task: SubTask) -> Dict:
         initial_content = ""
         if url:
             initial_content = fetch_with_fallback(
-                url, max_length=30000, min_length=2000, fallback_text=snippet,
+                url, max_length=30000, fallback_text=snippet,
             )
             print(f"    📄 抓取内容: {len(initial_content)} 字符")
 

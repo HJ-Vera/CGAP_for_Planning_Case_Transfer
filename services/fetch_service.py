@@ -113,9 +113,9 @@ async def async_fetch_webpage_content_alternative(url: str, max_length: int = 10
 _FETCH_FAILURE_PREFIXES = ("网页访问", "备用方法也失败")
 
 
-async def async_fetch_with_fallback(url: str, max_length: int = 30000, min_length: int = 100,
+async def async_fetch_with_fallback(url: str, max_length: int = 30000, min_length: int = 2000,
                                     fallback_text: str = "") -> str:
-    """异步版：主抓取 → 不佳则备用抓取 → 仍失败或异常则返回 fallback_text。"""
+    """异步版：主抓取 → 不佳（失败 / 短于 min_length）则备用抓取 → 仍失败或异常则返回 fallback_text。"""
     try:
         content = await async_fetch_webpage_content(url, max_length=max_length)
         if (content.startswith(_FETCH_FAILURE_PREFIXES) or "内容解析失败" in content
