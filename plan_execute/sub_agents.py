@@ -163,7 +163,7 @@ def _exec_analyze_local_data(state: PlanExecuteState, task: SubTask) -> Dict:
     # 聚类分析
     result_text = analyze_regional_data(df, matched_area, output_dir=OUTPUT_DIR, matched_areas=matched_areas)
 
-    # 存入 state
+    # 存入 state（key 必须与 scenario_agent 一致，见 state.LocalContext）
     state["matched_area"] = matched_area
     state["local_context"] = {
         "matched_area": matched_area,
@@ -171,7 +171,7 @@ def _exec_analyze_local_data(state: PlanExecuteState, task: SubTask) -> Dict:
         "local_data": local_info,
         "area_column": area_column,
         "all_areas": all_areas,
-        "analysis_text": result_text,
+        "data_analysis": result_text,
     }
 
     return {
@@ -197,7 +197,7 @@ def _exec_query_rewrite(state: PlanExecuteState, task: SubTask) -> Dict:
     local_context = state.get("local_context", {})
 
     # 从 params 或 local_context 获取分析信息
-    analysis_text = local_context.get("analysis_text", "")
+    analysis_text = local_context.get("data_analysis", "")
     matched_area = local_context.get("matched_area", target_city)
     local_data = local_context.get("local_data", {})
 
@@ -691,7 +691,7 @@ def _exec_gap_analysis(state: PlanExecuteState, task: SubTask) -> str:
     prompt = load_prompt(
         "plan_execute/sub_agents", "04_gap_analysis_prompt",
         matched_area=local_context.get("matched_area", "未知"),
-        analysis_text=local_context.get("analysis_text", "未知"),
+        analysis_text=local_context.get("data_analysis", "未知"),
         md_content=md_content,
         problem=problem,
         cases_text=cases_text,

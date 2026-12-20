@@ -9,7 +9,7 @@ import json
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from state import AgentState
+from state import AgentState, case_result_key
 from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD, OUTPUT_DIR
 from llm import get_llm
 from prompts import load_prompt
@@ -43,15 +43,15 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
 
     for i, problem in enumerate(state["core_problems"]):
         print(f"\n📊 分析问题 {i+1}: {problem}")
-
-        cases = case_results.get(f"problem_{i+1}", [])
+        problem_key = case_result_key(i + 1)
+        cases = case_results.get(problem_key, [])
 
         # 提取案例的综合分析
         cases_analysis = "\n\n".join([
             f"【案例 {c.get('case_number', j+1)}】\n"
             f"标题: {c.get('title', 'Unknown')}\n"
             f"来源: {c.get('source', 'Unknown')} ({c.get('language', 'unknown')})\n"
-            f"\n{c.get('comprehensive_analysis', c.get('extracted_info', ''))}\n"
+            f"\n{c.get('comprehensive_analysis', '')}\n"
             for j, c in enumerate(cases[:5])  # 使用前5个案例
         ])
 
@@ -79,7 +79,7 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
         with open(os.path.join(OUTPUT_DIR, f"analysis_text_problem_{i+1}.md"), "w", encoding="utf-8") as f:
             f.write(analysis_text)
 
-        gap_analysis_results[f"problem_{i+1}"] = {
+        gap_analysis_results[problem_key] = {
             "problem": problem,
             "cases_count": len(cases),
             "global_cases": sum(1 for c in cases if c.get('language') == 'en'),
@@ -89,7 +89,7 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
         }
 
         print(f"  ✅ 分析完成")
-        print(f"  📊 参考案例: {len(cases)} 个 (国际: {gap_analysis_results[f'problem_{i+1}']['global_cases']}, 本地: {gap_analysis_results[f'problem_{i+1}']['local_cases']})")
+        print(f"  📊 参考案例: {len(cases)} 个 (国际: {gap_analysis_results[problem_key]['global_cases']}, 本地: {gap_analysis_results[problem_key]['local_cases']})")
 
     # 整合方案
     print("\n🔗 整合总体规划方案...")

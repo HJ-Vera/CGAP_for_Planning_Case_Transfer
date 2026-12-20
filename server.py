@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import config
-from state import AgentState
+from state import AgentState, case_result_key
 
 import langsmith
 
@@ -334,10 +334,10 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
 
                 async def _fn():
                     cases = await case_query_agent(state_snapshot, idx)
-                    return {f"problem_{idx + 1}": cases}
+                    return {case_result_key(idx + 1): cases}
 
                 def _on_case_done(r):
-                    cl = r.get(f"problem_{idx + 1}", [])
+                    cl = r.get(case_result_key(idx + 1), [])
                     if cl and cl[0].get("global_summary"):
                         _send_agent_result(msg_queue, step_id,
                                            f"案例查询 #{idx + 1} — 全球案例总结",

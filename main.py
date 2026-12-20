@@ -40,6 +40,7 @@ logging.getLogger('bs4.dammit').setLevel(logging.ERROR)
 
 import config
 from workflow import build_workflow, visualize_workflow
+from state import case_result_key
 from tools.search import (
     search_semantic_scholar,
     search_google_scholar_alternative,
@@ -236,7 +237,7 @@ async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
             async def _run_case(idx):
                 async with _agent_sem:
                     cases = await case_query_agent(state_snapshot, idx)
-                return idx, {f"problem_{idx + 1}": cases}
+                return idx, {case_result_key(idx + 1): cases}
 
             tasks = [_run_case(i) for i in pending]
             results_list = await asyncio.gather(*tasks)

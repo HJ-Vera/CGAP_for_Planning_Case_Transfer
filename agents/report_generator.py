@@ -8,7 +8,7 @@ import time
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from state import AgentState
+from state import AgentState, case_result_key
 from config import PLANNING_KNOWLEDGE_MD, OUTPUT_DIR
 from llm import get_llm
 from prompts import load_prompt
@@ -57,7 +57,7 @@ async def generate_final_report(state: AgentState) -> AgentState:
     problem_case_analyses = {}
 
     for problem_idx in range(1, 4):  # problem_1, problem_2, problem_3
-        problem_key = f"problem_{problem_idx}"
+        problem_key = case_result_key(problem_idx)
         cases = state["case_results"].get(problem_key, [])
 
         if cases:
@@ -113,7 +113,7 @@ async def generate_final_report(state: AgentState) -> AgentState:
     }
 
     for problem_idx in range(1, 4):
-        problem_key = f"problem_{problem_idx}"
+        problem_key = case_result_key(problem_idx)
         cases = state["case_results"].get(problem_key, [])
         problem_total = len(cases)
         problem_global = sum(1 for c in cases if c.get("language") == "en")
@@ -265,7 +265,7 @@ async def generate_final_report(state: AgentState) -> AgentState:
             print("📋 收集案例详细分析...")
             all_case_analyses = []
             for problem_idx in range(1, 4):
-                problem_key = f"problem_{problem_idx}"
+                problem_key = case_result_key(problem_idx)
                 cases = state["case_results"].get(problem_key, [])
                 for case_idx, case in enumerate(cases):
                     analysis = case.get("comprehensive_analysis", "")

@@ -5,7 +5,7 @@
 
 from langgraph.graph import StateGraph, END
 
-from state import AgentState
+from state import AgentState, case_result_key
 from agents.scenario_agent import scenario_deconstruction_agent
 from agents.case_query_agent import case_query_agent
 from agents.gap_analysis_agent import gap_analysis_agent
@@ -55,15 +55,15 @@ def build_workflow(ckpt: CheckpointManager = None):
 
     async def _cq1(s):
         cases = await case_query_agent(s, 0)
-        return {"case_results": {"problem_1": cases}}
+        return {"case_results": {case_result_key(1): cases}}
 
     async def _cq2(s):
         cases = await case_query_agent(s, 1)
-        return {"case_results": {"problem_2": cases}}
+        return {"case_results": {case_result_key(2): cases}}
 
     async def _cq3(s):
         cases = await case_query_agent(s, 2)
-        return {"case_results": {"problem_3": cases}}
+        return {"case_results": {case_result_key(3): cases}}
 
     workflow.add_node(
         "scenario_deconstruction",
