@@ -8,9 +8,7 @@ import pandas as pd
 
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from config import OUTPUT_DIR
-
-RESULTS_DIR = os.path.join(OUTPUT_DIR, "experiments")
+from experiments import RESULTS_DIR
 
 
 def load_results():

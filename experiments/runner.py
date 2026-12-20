@@ -15,9 +15,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import config
 from llm import get_llm
+from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES, EXPERIMENTS
-
-RESULTS_DIR = os.path.join(config.OUTPUT_DIR, "experiments")
 
 
 def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index: int) -> dict:

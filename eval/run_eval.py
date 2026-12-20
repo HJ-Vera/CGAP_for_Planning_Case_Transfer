@@ -25,11 +25,11 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
+from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES
 
-# 实验输出目录
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
-EXPERIMENTS_DIR = (_PROJECT_ROOT / "outputtt" / "experiments").resolve()
+# 实验输出目录：与 experiments/runner.py 的写方共用同一个常量
+EXPERIMENTS_DIR = Path(RESULTS_DIR).resolve()
 EVAL_OUTPUT_DIR = Path(__file__).resolve().parent / "eval_output"
 
 
