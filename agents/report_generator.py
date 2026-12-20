@@ -11,34 +11,12 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from state import AgentState, case_result_key
 from config import PLANNING_KNOWLEDGE_MD, OUTPUT_DIR
 from llm import get_llm
+from services.llm_service import extract_content
 from prompts import load_prompt
 from tools.data_loader import read_md_file
 
 import config
 
-
-
-def extract_content(response):
-    """Extract text from LangChain AIMessage response, handling both string and list content."""
-    if hasattr(response, 'content'):
-        content = response.content
-    else:
-        content = response
-
-    if isinstance(content, str):
-        return content
-    elif isinstance(content, list):
-        parts = []
-        for block in content:
-            if hasattr(block, 'text'):
-                parts.append(block.text)
-            elif isinstance(block, dict) and 'text' in block:
-                parts.append(block['text'])
-            else:
-                parts.append(str(block))
-        return ' '.join(parts)
-    else:
-        return str(content)
 
 
 async def generate_final_report(state: AgentState) -> AgentState:

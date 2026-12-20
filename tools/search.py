@@ -15,6 +15,80 @@ from langsmith import traceable
 from config import SERPER_API_KEY
 
 
+# ========================== 响应解析（同步 / 异步两种 HTTP 风味共用）==========================
+
+SERPER_PAGE_SIZE = 10
+
+ARXIV_NS = {'atom': 'http://www.w3.org/2005/Atom', 'arxiv': 'http://arxiv.org/schemas/atom'}
+
+
+def serper_page_count(max_results: int, max_pages: int) -> int:
+    """Serper 每页最多 10 条：取满 max_results 需要几页，不超过 max_pages。"""
+    return min((max_results + SERPER_PAGE_SIZE - 1) // SERPER_PAGE_SIZE, max_pages)
+
+
+def _parse_organic(data: dict, mapper) -> List[Dict]:
+    return [mapper(r) for r in data.get("organic", [])]
+
+
+def _page_stop(organic_count: int, have: int, max_results: int) -> bool:
+    """空页 / 不满一页 / 已取够 → 没有下一页。"""
+    return organic_count == 0 or organic_count < SERPER_PAGE_SIZE or have + organic_count >= max_results
+
+
+def parse_serper_page(data: dict, have: int, max_results: int):
+    """解析 Serper 网页搜索的一页。返回 (items, stop)。"""
+    items = _parse_organic(data, lambda r: {
+        "title": r.get("title", ""),
+        "url": r.get("link", ""),
+        "snippet": r.get("snippet", ""),
+        "position": r.get("position", 0),
+    })
+    return items, _page_stop(len(items), have, max_results)
+
+
+def parse_scholar_page(data: dict, have: int, max_results: int):
+    """解析 Serper Scholar 的一页，统一成学术条目字段。返回 (items, stop)。"""
+    items = _parse_organic(data, lambda r: {
+        "title": r.get("title", ""),
+        "url": r.get("link", ""),
+        "abstract": r.get("snippet", ""),
+        "year": "N/A",
+        "citationCount": 0,
+        "source": "Google Scholar",
+    })
+    return items, _page_stop(len(items), have, max_results)
+
+
+def parse_semantic_scholar(data: dict, limit: int) -> List[Dict]:
+    """Semantic Scholar 响应 → 按引用数降序、截断到 limit。"""
+    papers = data.get("data", [])
+    if not papers:
+        return []
+    return sorted(papers, key=lambda x: x.get("citationCount", 0), reverse=True)[:limit]
+
+
+def parse_arxiv_atom(xml_text) -> List[Dict]:
+    """ArXiv Atom 响应（str 或 bytes）→ 统一成学术条目字段。"""
+    root = ET.fromstring(xml_text)
+    results = []
+    for entry in root.findall('atom:entry', ARXIV_NS):
+        title = entry.find('atom:title', ARXIV_NS)
+        summary = entry.find('atom:summary', ARXIV_NS)
+        link = entry.find('atom:id', ARXIV_NS)
+        published = entry.find('atom:published', ARXIV_NS)
+        results.append({
+            "title": title.text.strip() if title is not None else "",
+            "abstract": summary.text.strip() if summary is not None else "",
+            "url": link.text.strip() if link is not None else "",
+            "year": published.text[:4] if published is not None else "N/A",
+            "citationCount": 0,
+            "source": "ArXiv",
+        })
+    return results
+
+
+
 @traceable(name="search_serper", run_type="tool")
 def search_serper(query: str, max_results: int = 50) -> List[Dict]:
     """
@@ -38,8 +112,7 @@ def search_serper(query: str, max_results: int = 50) -> List[Dict]:
 
         # Serper API 限制每次最多返回 10 个结果
         # 使用分页获取更多结果
-        requests_needed = (max_results + 9) // 10  # 向上取整
-        requests_needed = min(requests_needed, 10)  # 最多 10 次请求，避免过度调用
+        requests_needed = serper_page_count(max_results, max_pages=10)  # 最多 10 页，避免过度调用
 
         for page in range(requests_needed):
             start_index = page * 10
@@ -57,21 +130,9 @@ def search_serper(query: str, max_results: int = 50) -> List[Dict]:
             if response.status_code == 200:
                 data = response.json()
 
-                # 提取有机搜索结果
-                organic_results = data.get("organic", [])
-                if not organic_results:
-                    break  # 没有更多结果了
-
-                for r in organic_results:
-                    all_results.append({
-                        "title": r.get("title", ""),
-                        "url": r.get("link", ""),
-                        "snippet": r.get("snippet", ""),
-                        "position": r.get("position", 0)
-                    })
-
-                # 如果返回结果少于 10 个，说明没有更多结果了
-                if len(organic_results) < 10:
+                items, stop = parse_serper_page(data, len(all_results), max_results)
+                all_results.extend(items)
+                if stop:
                     break
 
             elif response.status_code == 401:
@@ -182,16 +243,11 @@ def search_semantic_scholar(
 
             if response.status_code == 200:
                 data = response.json()
-                papers = data.get("data", [])
+                papers = parse_semantic_scholar(data, limit)
 
                 if papers:
-                    sorted_papers = sorted(
-                        papers,
-                        key=lambda x: x.get("citationCount", 0),
-                        reverse=True
-                    )
-                    print(f"    ✅ 找到 {len(sorted_papers)} 篇学术文献")
-                    return sorted_papers[:limit]
+                    print(f"    ✅ 找到 {len(papers)} 篇学术文献")
+                    return papers
                 else:
                     print(f"    ⚠️ 未找到相关文献")
                     return []
@@ -269,8 +325,7 @@ def search_google_scholar_alternative(query: str, max_results: int = 50) -> List
         }
 
         # 分页获取结果
-        requests_needed = (max_results + 9) // 10
-        requests_needed = min(requests_needed, 5)  # Scholar 限制更严格
+        requests_needed = serper_page_count(max_results, max_pages=5)  # Scholar 限制更严格
 
         for page in range(requests_needed):
             start_index = page * 10
@@ -288,21 +343,9 @@ def search_google_scholar_alternative(query: str, max_results: int = 50) -> List
             if response.status_code == 200:
                 data = response.json()
 
-                organic_results = data.get("organic", [])
-                if not organic_results:
-                    break
-
-                for r in organic_results:
-                    all_results.append({
-                        "title": r.get("title", ""),
-                        "url": r.get("link", ""),
-                        "abstract": r.get("snippet", ""),
-                        "year": "N/A",
-                        "citationCount": 0,
-                        "source": "Google Scholar"
-                    })
-
-                if len(organic_results) < 10:
+                items, stop = parse_scholar_page(data, len(all_results), max_results)
+                all_results.extend(items)
+                if stop:
                     break
             else:
                 print(f"    ⚠️ Google Scholar API 错误: {response.status_code}")
@@ -348,31 +391,7 @@ def search_arxiv(query: str, max_results: int = 50) -> List[Dict]:
         response = requests.get(url, timeout=15)
 
         if response.status_code == 200:
-            root = ET.fromstring(response.content)
-
-            ns = {
-                'atom': 'http://www.w3.org/2005/Atom',
-                'arxiv': 'http://arxiv.org/schemas/atom'
-            }
-
-            results = []
-            entries = root.findall('atom:entry', ns)
-
-            for entry in entries:
-                title = entry.find('atom:title', ns)
-                summary = entry.find('atom:summary', ns)
-                link = entry.find('atom:id', ns)
-                published = entry.find('atom:published', ns)
-
-                results.append({
-                    "title": title.text.strip() if title is not None else "",
-                    "abstract": summary.text.strip() if summary is not None else "",
-                    "url": link.text.strip() if link is not None else "",
-                    "year": published.text[:4] if published is not None else "N/A",
-                    "citationCount": 0,
-                    "source": "ArXiv"
-                })
-
+            results = parse_arxiv_atom(response.content)
             print(f"    ✅ ArXiv 找到 {len(results)} 篇预印本")
             return results
         else:

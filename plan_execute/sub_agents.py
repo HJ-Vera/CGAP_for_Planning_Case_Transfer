@@ -6,6 +6,7 @@ Sub Agents — 子任务执行器
 """
 
 import asyncio
+import concurrent.futures
 import json
 import re
 from typing import Any, Dict, List
@@ -59,6 +60,19 @@ def execute_task(state: PlanExecuteState, task: SubTask) -> Any:
 
     executor = dispatcher.get(task_type, _exec_custom_llm)
     return executor(state, task)
+
+
+def run_coroutine_blocking(coro):
+    """
+    在同步执行器里跑协程。当前线程没有运行中的事件循环时直接 asyncio.run；
+    有的话（比如以后节点改成 async）就放到独立线程的事件循环里跑，避免 RuntimeError。
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
 
 
 # ═══════════════════════════════════════════════════════════
@@ -454,15 +468,13 @@ def _exec_deep_research_case(state: PlanExecuteState, task: SubTask) -> Dict:
                     "note": "基于 LLM 知识的基础研究（网页内容不足）",
                 }
 
-    # ── 深度研究 ──
+    # ── 深度研究（协程；搜索与抓取由 deep_case_research 自己用异步栈）──
     case = {"title": title, "url": url, "snippet": snippet}
-    result = asyncio.run(deep_case_research(
+    result = run_coroutine_blocking(deep_case_research(
         case=case,
         initial_content=initial_content,
         llm=llm,
         chat=chat,
-        search_serper=search_serper,
-        fetch_webpage_content=fetch_webpage_content,
         max_loops=3,
     ))
 

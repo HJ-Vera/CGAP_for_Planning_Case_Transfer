@@ -4,16 +4,17 @@
 """
 
 import asyncio
-import json
 import random
-import time
 import urllib.parse
 from typing import List, Dict
-from xml.etree import ElementTree as ET
 
 import aiohttp
 
 from config import SERPER_API_KEY
+from tools.search import (
+    serper_page_count, parse_serper_page, parse_scholar_page,
+    parse_semantic_scholar, parse_arxiv_atom,
+)
 
 SEARCH_CONCURRENCY = 3
 _search_semaphore = asyncio.Semaphore(SEARCH_CONCURRENCY)
@@ -35,7 +36,7 @@ class SearchService:
         for attempt in range(3):
             try:
                 async with _search_semaphore:
-                    requests_needed = min((max_results + 9) // 10, 10)
+                    requests_needed = serper_page_count(max_results, max_pages=10)
                     async with aiohttp.ClientSession() as session:
                         for page in range(requests_needed):
                             start_index = page * 10
@@ -48,17 +49,9 @@ class SearchService:
                                                     timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
                                 if resp.status == 200:
                                     data = await resp.json()
-                                    organic_results = data.get("organic", [])
-                                    if not organic_results:
-                                        break
-                                    for r in organic_results:
-                                        all_results.append({
-                                            "title": r.get("title", ""),
-                                            "url": r.get("link", ""),
-                                            "snippet": r.get("snippet", ""),
-                                            "position": r.get("position", 0)
-                                        })
-                                    if len(organic_results) < 10:
+                                    items, stop = parse_serper_page(data, len(all_results), max_results)
+                                    all_results.extend(items)
+                                    if stop:
                                         break
                                 elif resp.status == 401:
                                     print(f"⚠️ Serper API 认证失败，请检查 API Key")
@@ -110,12 +103,10 @@ class SearchService:
                                                timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
                             if resp.status == 200:
                                 data = await resp.json()
-                                papers = data.get("data", [])
+                                papers = parse_semantic_scholar(data, limit)
                                 if papers:
-                                    sorted_papers = sorted(papers, key=lambda x: x.get("citationCount", 0),
-                                                           reverse=True)
-                                    print(f"    ✅ 找到 {len(sorted_papers)} 篇学术文献")
-                                    return sorted_papers[:limit]
+                                    print(f"    ✅ 找到 {len(papers)} 篇学术文献")
+                                    return papers
                                 return []
                             elif resp.status == 429:
                                 wait_seconds = min(120, int(resp.headers.get('Retry-After', '300')))
@@ -146,7 +137,7 @@ class SearchService:
         for attempt in range(3):
             try:
                 async with _search_semaphore:
-                    requests_needed = min((max_results + 9) // 10, 5)
+                    requests_needed = serper_page_count(max_results, max_pages=5)
                     async with aiohttp.ClientSession() as session:
                         for page in range(requests_needed):
                             payload = {
@@ -158,19 +149,9 @@ class SearchService:
                                                     timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
                                 if resp.status == 200:
                                     data = await resp.json()
-                                    organic_results = data.get("organic", [])
-                                    if not organic_results:
-                                        break
-                                    for r in organic_results:
-                                        all_results.append({
-                                            "title": r.get("title", ""),
-                                            "url": r.get("link", ""),
-                                            "abstract": r.get("snippet", ""),
-                                            "year": "N/A",
-                                            "citationCount": 0,
-                                            "source": "Google Scholar"
-                                        })
-                                    if len(organic_results) < 10:
+                                    items, stop = parse_scholar_page(data, len(all_results), max_results)
+                                    all_results.extend(items)
+                                    if stop:
                                         break
                                 else:
                                     break
@@ -205,26 +186,7 @@ class SearchService:
                 async with aiohttp.ClientSession() as session:
                     async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
                         if resp.status == 200:
-                            content = await resp.text()
-                            root = ET.fromstring(content)
-                            ns = {
-                                'atom': 'http://www.w3.org/2005/Atom',
-                                'arxiv': 'http://arxiv.org/schemas/atom'
-                            }
-                            results = []
-                            for entry in root.findall('atom:entry', ns):
-                                title = entry.find('atom:title', ns)
-                                summary = entry.find('atom:summary', ns)
-                                link = entry.find('atom:id', ns)
-                                published = entry.find('atom:published', ns)
-                                results.append({
-                                    "title": title.text.strip() if title is not None else "",
-                                    "abstract": summary.text.strip() if summary is not None else "",
-                                    "url": link.text.strip() if link is not None else "",
-                                    "year": published.text[:4] if published is not None else "N/A",
-                                    "citationCount": 0,
-                                    "source": "ArXiv"
-                                })
+                            results = parse_arxiv_atom(await resp.text())
                             print(f"    ✅ ArXiv 找到 {len(results)} 篇预印本")
                             return results
                         return []

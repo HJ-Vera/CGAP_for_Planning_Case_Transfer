@@ -13,27 +13,9 @@ from pipeline import MAX_REVIEW_ITERATIONS
 import config
 from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD
 from llm import get_llm
+from services.llm_service import extract_content
 from prompts import load_prompt
 from tools.data_loader import read_md_file
-
-
-def extract_content(response):
-    """Extract text from LangChain AIMessage response, handling both string and list content."""
-    content = response.content
-    if isinstance(content, str):
-        return content
-    elif isinstance(content, list):
-        parts = []
-        for block in content:
-            if hasattr(block, 'text'):
-                parts.append(block.text)
-            elif isinstance(block, dict) and 'text' in block:
-                parts.append(block['text'])
-            else:
-                parts.append(str(block))
-        return ' '.join(parts)
-    else:
-        return str(content)
 
 
 async def evaluation_agent(state: AgentState) -> AgentState:

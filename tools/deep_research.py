@@ -10,25 +10,7 @@ from typing import List, Dict, Any, Tuple
 from langchain_core.messages import SystemMessage, HumanMessage
 from langsmith import traceable
 from prompts import load_prompt
-
-
-def extract_content(response):
-    """Extract text from LangChain AIMessage response, handling both string and list content."""
-    content = response.content
-    if isinstance(content, str):
-        return content
-    elif isinstance(content, list):
-        parts = []
-        for block in content:
-            if hasattr(block, 'text'):
-                parts.append(block.text)
-            elif isinstance(block, dict) and 'text' in block:
-                parts.append(block['text'])
-            else:
-                parts.append(str(block))
-        return ' '.join(parts)
-    else:
-        return str(content)
+from services.llm_service import extract_content
 
 
 EMPTY_MARKERS = {"", "未知", "不详", "无", "N/A", "暂无", "需要补充"}

@@ -11,8 +11,9 @@ LLM_CONCURRENCY = 2
 _llm_semaphore = asyncio.Semaphore(LLM_CONCURRENCY)
 
 
-def _extract_content(response):
-    content = response.content
+def extract_content(response):
+    """从 LLM 响应里取正文：接受 AIMessage（content 为 str 或内容块列表）或裸字符串。全仓唯一一份。"""
+    content = response.content if hasattr(response, 'content') else response
     if isinstance(content, str):
         return content
     elif isinstance(content, list):
@@ -59,7 +60,7 @@ class LLMService:
                         llm.ainvoke(messages),
                         timeout=timeout
                     )
-                    return _extract_content(response)
+                    return extract_content(response)
             except asyncio.TimeoutError:
                 last_error = f"LLM timeout after {timeout}s"
                 if attempt < 2:

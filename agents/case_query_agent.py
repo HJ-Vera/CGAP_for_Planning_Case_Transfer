@@ -27,27 +27,9 @@ from tools.retrieval import BM25Scorer
 from tools.deep_research import deep_case_research
 from services.search_service import SearchService
 from services.fetch_service import async_fetch_with_fallback
-from services.llm_service import LLMService
+from services.llm_service import LLMService, extract_content
 
 SELECTED_CASE_COUNT = 2
-
-def extract_content(response):
-    """Extract text from LangChain AIMessage response, handling both string and list content."""
-    content = response.content
-    if isinstance(content, str):
-        return content
-    elif isinstance(content, list):
-        parts = []
-        for block in content:
-            if hasattr(block, 'text'):
-                parts.append(block.text)
-            elif isinstance(block, dict) and 'text' in block:
-                parts.append(block['text'])
-            else:
-                parts.append(str(block))
-        return ' '.join(parts)
-    else:
-        return str(content)
 
 # ==============================================================
 # case_query_agent —— 主函数（修复 + 混合检索版 + deep_case_research整合）
