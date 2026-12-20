@@ -30,6 +30,16 @@ def extract_content(response):
         return str(content)
 
 
+class LLMCallError(RuntimeError):
+    """LLM 调用重试耗尽。抛出而不是返回空值，避免流程带着空文本继续生成空心报告。"""
+
+    def __init__(self, llm_type: str, attempts: int, last_error: str):
+        super().__init__(f"LLM call ({llm_type}) failed after {attempts} attempts: {last_error}")
+        self.llm_type = llm_type
+        self.attempts = attempts
+        self.last_error = last_error
+
+
 class LLMService:
     """异步 LLM 调用服务，封装 ainvoke + 重试 + 超时 + 并发控制"""
 
@@ -46,6 +56,9 @@ class LLMService:
 
         Returns:
             str: 提取后的文本内容
+
+        Raises:
+            LLMCallError: 3 次尝试都失败
         """
         if messages is None:
             return ""
@@ -75,13 +88,16 @@ class LLMService:
                     await asyncio.sleep(wait)
 
         print(f"  ❌ LLM call failed after 3 attempts: {last_error}")
-        return ""
+        raise LLMCallError(llm_type, 3, last_error)
 
     @staticmethod
     async def ainvoke_raw(llm_type="default", max_tokens=50000, messages=None, timeout=300):
         """
         异步调用 LLM，返回原始响应对象（不提取 content）。
         用于需要直接访问 response.content 等属性的场景。
+
+        Raises:
+            LLMCallError: 3 次尝试都失败
         """
         if messages is None:
             return None
@@ -107,4 +123,4 @@ class LLMService:
                     await asyncio.sleep(2 ** attempt)
 
         print(f"  ❌ LLM raw call failed after 3 attempts: {last_error}")
-        return None
+        raise LLMCallError(llm_type, 3, last_error)

@@ -35,6 +35,8 @@ def get_llm(type="default", max_tokens: int = 50000) -> ChatOpenAI:
             model="gemini-3-flash-preview",
             google_api_key=GOOGLE_API_KEY,
             max_output_tokens=max_tokens,
+            max_retries=3,
+            timeout=300,
             temperature=1
         )
     elif type == "minimax":   # 新增分支
