@@ -14,6 +14,7 @@ from typing import List, Dict
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from state import AgentState
+import config
 from config import (
     TOKEN_LIMITS, BM25_CANDIDATE_K, FINAL_CASE_COUNT,
     SBERT_MODEL_NAME, OUTPUT_DIR,
@@ -151,12 +152,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
     print(f"\n✅ 去重后共 {len(all_results)} 个结果 (英文: {en_count}, 中文: {zh_count})")
 
     # ========== 第三步: 混合检索筛选 ==========
-    try:
-        from experiments.exp_flags import USE_HYBRID
-    except ImportError:
-        USE_HYBRID = True
-
-    if USE_HYBRID:
+    if config.USE_HYBRID:
         print(f"\n🎯 步骤 3: BM25 + Sentence-BERT 混合检索筛选...")
 
         doc_texts = [f"{r['title']} {r['snippet']}" for r in all_results]
@@ -240,7 +236,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
     selected_cases = []
     used = set()
 
-    if USE_HYBRID:
+    if config.USE_HYBRID:
         print(f"\n🤖 步骤 4: LLM 智能选择最终案例...")
 
         # ... 原来的 LLM 选择代码保持不动 ...
@@ -373,12 +369,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
         case_num = len(structured_cases) + 1
 
         # ── 5.3 Gap-Driven深度研究（替换原提取+补全逻辑）─────────────
-        try:
-            from experiments.exp_flags import USE_DEEP_RESEARCH
-        except ImportError:
-            USE_DEEP_RESEARCH = True
-
-        if not USE_DEEP_RESEARCH:
+        if not config.USE_DEEP_RESEARCH:
             print(f"    ⏭️ 跳过深度研究（消融模式），只用初步抓取内容")
             print(f"    🧠 综合分析...")
 

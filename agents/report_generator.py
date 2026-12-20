@@ -14,7 +14,7 @@ from llm import get_llm
 from prompts import load_prompt
 from tools.data_loader import read_md_file
 
-import experiments.exp_flags as flags
+import config
 
 
 
@@ -214,19 +214,9 @@ async def generate_final_report(state: AgentState) -> AgentState:
         rewritten_problem_2=state["rewritten_problems"][1] if len(state["rewritten_problems"]) > 1 else "",
         rewritten_problem_3=state["rewritten_problems"][2] if len(state["rewritten_problems"]) > 2 else "",
     )
-    try:
-        from experiments.exp_flags import USE_LOCAL_ANALYSIS
-    except ImportError:
-        USE_LOCAL_ANALYSIS = True
-    
-    try:
-        from experiments.exp_flags import USE_GAP_ANALYSIS
-    except ImportError:
-        USE_GAP_ANALYSIS = True
-
-    if USE_LOCAL_ANALYSIS == False:
+    if not config.USE_LOCAL_ANALYSIS:
         prompt = promptb
-    elif USE_GAP_ANALYSIS == False:
+    elif not config.USE_GAP_ANALYSIS:
         prompt = promptc
     else:
         prompt = prompta

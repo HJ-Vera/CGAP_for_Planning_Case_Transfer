@@ -220,14 +220,12 @@ def _run_baseline(query: str) -> tuple:
 
 def _run_workflow(query: str, exp_cfg: dict) -> tuple:
     """Workflow 模式，通过 exp_cfg 开关控制消融"""
-    # 把开关写入一个全局可读的地方，让 agent 内部读取
-    import experiments.exp_flags as flags
-    flags.USE_LOCAL_ANALYSIS = exp_cfg.get("use_local_analysis", True)
-    flags.USE_WEB_SEARCH = exp_cfg.get("use_web_search", True)
-    flags.USE_HYBRID = exp_cfg.get("use_hybrid_retrieval", True)
-    flags.USE_LLM_SELECTION = exp_cfg.get("use_llm_selection", True)
-    flags.USE_DEEP_RESEARCH = exp_cfg.get("use_deep_research", True)
-    flags.USE_GAP_ANALYSIS = exp_cfg.get("use_gap_analysis", True)
+    # 把开关写入 config，agent 在函数内用 config.USE_X 读取
+    config.USE_LOCAL_ANALYSIS = exp_cfg.get("use_local_analysis", True)
+    config.USE_WEB_SEARCH = exp_cfg.get("use_web_search", True)
+    config.USE_HYBRID = exp_cfg.get("use_hybrid_retrieval", True)
+    config.USE_DEEP_RESEARCH = exp_cfg.get("use_deep_research", True)
+    config.USE_GAP_ANALYSIS = exp_cfg.get("use_gap_analysis", True)
 
 
     start = time.time()

@@ -37,7 +37,6 @@ EXPERIMENTS = {
         "use_local_analysis": True,
         "use_web_search": True,
         "use_hybrid_retrieval": True,
-        "use_llm_selection": True,
         "use_deep_research": True,
         "description": "完整 Workflow 模式",
     },
@@ -46,7 +45,6 @@ EXPERIMENTS = {
         "use_local_analysis": True,
         "use_web_search": True,
         "use_hybrid_retrieval": True,
-        "use_llm_selection": True,
         "use_deep_research": True,
         "description": "完整 Plan-Execute 模式",
     },
@@ -57,7 +55,6 @@ EXPERIMENTS = {
         "use_local_analysis": False,    # 跳过本地数据分析
         "use_web_search": False,        # 跳过网络信息搜索
         "use_hybrid_retrieval": True,
-        "use_llm_selection": True,
         "use_deep_research": True,
         "use_gap_analysis": True, 
         "description": "消融: 去掉本地数据分析 + 网络信息搜索",
@@ -66,8 +63,7 @@ EXPERIMENTS = {
         "mode": "workflow",
         "use_local_analysis": True,
         "use_web_search": True,
-        "use_hybrid_retrieval": False,  # 只用 BM25
-        "use_llm_selection": False,     # 不用 LLM 选择，直接取 BM25 排名前 N
+        "use_hybrid_retrieval": False,  # 只用 BM25；同时跳过 LLM 筛选（两者绑定，见 config.USE_HYBRID）
         "use_deep_research": False,
         "use_gap_analysis": True, 
         "description": "消融: 去掉混合检索 + LLM 选择案例",
@@ -77,7 +73,6 @@ EXPERIMENTS = {
         "use_local_analysis": True,
         "use_web_search": True,
         "use_hybrid_retrieval": True,
-        "use_llm_selection": True,
         "use_deep_research": False,     # 跳过深度研究
         "use_gap_analysis": True, 
         "description": "消融: 去掉深度研究",
@@ -88,7 +83,6 @@ EXPERIMENTS = {
     "use_local_analysis": True,
     "use_web_search": True,
     "use_hybrid_retrieval": True,
-    "use_llm_selection": True,
     "use_deep_research": True,
     "use_gap_analysis": False,     # 新增：跳过差异分析
     "description": "消融: 去掉差异分析（gap analysis）",

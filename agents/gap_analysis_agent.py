@@ -14,7 +14,7 @@ from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD, OUTPUT_DIR
 from llm import get_llm
 from prompts import load_prompt
 from tools.data_loader import read_md_file
-import experiments.exp_flags as flags
+import config
 
 
 async def gap_analysis_agent(state: AgentState) -> AgentState:
@@ -35,7 +35,7 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
 
     gap_analysis_results = {}
 
-    if flags.USE_GAP_ANALYSIS == False:
+    if not config.USE_GAP_ANALYSIS:
         print("⚠️ 差异分析已关闭，跳过此步骤")
         state["gap_analysis"] = {}
         state["adaptation_plan"] = "差异分析已关闭，未生成改造方案。"

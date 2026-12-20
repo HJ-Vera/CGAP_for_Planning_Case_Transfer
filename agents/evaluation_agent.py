@@ -9,6 +9,7 @@ import re
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from state import AgentState
+import config
 from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD
 from llm import get_llm
 from prompts import load_prompt
@@ -46,12 +47,7 @@ async def evaluation_agent(state: AgentState) -> AgentState:
 
     llm = get_llm(max_tokens=TOKEN_LIMITS["evaluation_agent"])
     # 简化评估prompt
-    try:
-        from experiments.exp_flags import USE_GAP_ANALYSIS
-    except ImportError:
-        USE_GAP_ANALYSIS = True
-
-    if not USE_GAP_ANALYSIS:
+    if not config.USE_GAP_ANALYSIS:
         print("⚠️ 差异分析已关闭，使用全球案例总结代替")
         summaries = []
         core_problems = state.get("core_problems", [])
