@@ -2,6 +2,7 @@
 混合检索模块 — BM25 + Sentence-BERT
 """
 
+import os
 import re
 import math
 from collections import Counter, defaultdict
@@ -164,17 +165,35 @@ class BM25Scorer:
 # SBERTScorer
 # ==============================================================
 
+_MODEL_CACHE: Dict[str, "SentenceTransformer"] = {}
+
+
+def _resolve_model_path(model_name: str, models_dir: str = "./models") -> str:
+    """本地 ./models/<name> 存在就用本地目录，否则按 HF 模型名加载。"""
+    local = os.path.join(models_dir, model_name)
+    return local if os.path.isdir(local) else model_name
+
+
+def _load_sentence_transformer(path: str):
+    from sentence_transformers import SentenceTransformer
+    print(f"  🤖 加载 Sentence-BERT 模型: {path}...")
+    model = SentenceTransformer(path)
+    print("  ✅ 模型加载完成")
+    return model
+
+
+def _get_model(model_name: str):
+    """进程内只加载一次。每个 problem / 每个 task 都会新建 HybridRetriever，不能每次重载 100MB+ 模型。"""
+    if model_name not in _MODEL_CACHE:
+        _MODEL_CACHE[model_name] = _load_sentence_transformer(_resolve_model_path(model_name))
+    return _MODEL_CACHE[model_name]
+
+
 class SBERTScorer:
     """封装 sentence-transformers 模型"""
 
     def __init__(self, model_name: str = SBERT_MODEL_NAME):
-        import os
-        os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
-        os.environ['HF_HUB_DOWNLOAD_TIMEOUT'] = '60'
-        from sentence_transformers import SentenceTransformer
-        print(f"  🤖 加载 Sentence-BERT 模型: {model_name}...")
-        self.model = SentenceTransformer("./models/paraphrase-multilingual-MiniLM-L12-v2")
-        print("  ✅ 模型加载完成")
+        self.model = _get_model(model_name)
 
     def encode(self, texts: List[str], batch_size: int = 32) -> np.ndarray:
         """批量编码为向量"""
