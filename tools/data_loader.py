@@ -137,11 +137,5 @@ def load_hongkong_data(file_path: str = "hongkong_llm_data.xlsx") -> pd.DataFram
     else:
         print(f"⚠️ 不支持的文件格式: {file_extension}")
 
-    # 返回示例数据
-    print("⚠️ 返回示例数据用于测试")
-    return pd.DataFrame({
-        "選區(中文名稱)": ["油尖旺", "中西區", "灣仔"],
-        "平均收入": [25000, 45000, 38000],
-        "人口密度": [45000, 52000, 41000],
-        "平均年齡": [42, 38, 40]
-    })
+    # 读不到就停：绝不能用几行假数据让 PCA / 聚类 / 区域匹配继续跑
+    raise FileNotFoundError(f"无法加载本地数据文件: {file_path}")
