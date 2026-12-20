@@ -26,7 +26,6 @@ class SearchService:
     @staticmethod
     async def search_serper(query: str, max_results: int = 50, timeout: int = 30) -> List[Dict]:
         """异步 Serper 搜索"""
-        all_results = []
         url = "https://google.serper.dev/search"
         headers = {
             "X-API-KEY": SERPER_API_KEY,
@@ -34,6 +33,7 @@ class SearchService:
         }
 
         for attempt in range(3):
+            all_results = []  # 每次尝试从零开始，避免失败那次抓到的结果被重复累加
             try:
                 async with _search_semaphore:
                     requests_needed = serper_page_count(max_results, max_pages=10)
@@ -127,7 +127,6 @@ class SearchService:
     @staticmethod
     async def search_google_scholar(query: str, max_results: int = 50, timeout: int = 30) -> List[Dict]:
         """异步 Google Scholar (via Serper)"""
-        all_results = []
         url = "https://google.serper.dev/scholar"
         headers = {
             "X-API-KEY": SERPER_API_KEY,
@@ -135,6 +134,7 @@ class SearchService:
         }
 
         for attempt in range(3):
+            all_results = []  # 每次尝试从零开始
             try:
                 async with _search_semaphore:
                     requests_needed = serper_page_count(max_results, max_pages=5)
