@@ -313,3 +313,26 @@ def fetch_webpage_content_alternative(url: str, max_length: int = 10000) -> str:
 
     except Exception as e:
         return f"备用方法也失败: {str(e)[:100]}"
+
+
+# ==================== 主抓取 + 备用抓取 的统一入口 ====================
+
+_FETCH_FAILURE_PREFIXES = ("网页访问", "备用方法也失败")
+
+
+def fetch_with_fallback(url: str, max_length: int = 30000, min_length: int = 2000,
+                        fallback_text: str = "") -> str:
+    """
+    主抓取 → 结果不佳（解析失败或短于 min_length）则备用抓取
+    → 备用仍失败或过程抛异常 → 返回 fallback_text（通常是搜索摘要）。
+    """
+    try:
+        content = fetch_webpage_content(url, max_length=max_length)
+        if (content.startswith(_FETCH_FAILURE_PREFIXES) or "内容解析失败" in content
+                or len(content) < min_length):
+            content = fetch_webpage_content_alternative(url, max_length=max_length)
+            if not content or content.startswith(_FETCH_FAILURE_PREFIXES):
+                return fallback_text
+        return content
+    except Exception:
+        return fallback_text

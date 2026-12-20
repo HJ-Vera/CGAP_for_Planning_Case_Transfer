@@ -26,7 +26,7 @@ from tools.retrieval import HybridRetriever, _deduplicate
 from tools.retrieval import BM25Scorer
 from tools.deep_research import deep_case_research
 from services.search_service import SearchService
-from services.fetch_service import async_fetch_webpage_content, async_fetch_webpage_content_alternative
+from services.fetch_service import async_fetch_with_fallback
 from services.llm_service import LLMService
 
 SELECTED_CASE_COUNT = 2
@@ -337,23 +337,12 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
         print(f"\n  📄 处理案例 {len(structured_cases)+1}/{SELECTED_CASE_COUNT}: {case['title']}")
 
         # ── 5.1 抓取网页内容（异步）──────────────────────────────
-        initial_content = ""
         if case.get("url"):
-            try:
-                initial_content = await async_fetch_webpage_content(case["url"], max_length=30000)
-
-                if "内容解析失败" in initial_content or len(initial_content) < 100:
-                    print(f"    ⚠️ 主方法效果不佳，尝试备用方法...")
-                    initial_content = await async_fetch_webpage_content_alternative(case["url"], max_length=30000)
-
-                if initial_content and not initial_content.startswith("网页访问"):
-                    print(f"    ✅ 抓取网页内容: {len(initial_content)} 字符")
-                else:
-                    print(f"    ⚠️ {initial_content}")
-                    initial_content = case.get("snippet", "")
-            except Exception as e:
-                print(f"    ⚠️ 网页抓取异常: {str(e)[:50]}")
-                initial_content = case.get("snippet", "")
+            initial_content = await async_fetch_with_fallback(
+                case["url"], max_length=30000, min_length=100,
+                fallback_text=case.get("snippet", ""),
+            )
+            print(f"    📄 抓取内容: {len(initial_content)} 字符")
         else:
             initial_content = case.get("snippet", "")
             print(f"    ℹ️ 使用摘要信息: {len(initial_content)} 字符")

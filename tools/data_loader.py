@@ -4,6 +4,8 @@
 
 import pandas as pd
 
+AREA_COLUMN_KEYWORDS = ["区", "區", "district", "area", "選區", "地区", "region"]
+
 
 def read_md_file(file_path: str) -> str:
     """读取MD文件，返回文本内容"""
@@ -18,6 +20,54 @@ def read_md_file(file_path: str) -> str:
     except Exception as e:
         print(f"❌ 读取失败: {str(e)}")
         return ""
+
+
+def detect_area_column(df: pd.DataFrame):
+    """识别区域列：第一个名字含 区/區/district/area/region 的列；没有则用第一列。"""
+    for col in df.columns:
+        if any(kw in str(col) for kw in AREA_COLUMN_KEYWORDS):
+            return col
+    print(f"  ⚠️ 使用第一列作为区域列: {df.columns[0]}")
+    return df.columns[0]
+
+
+def extract_local_data(df: pd.DataFrame, area_column, matched_areas, matched_area):
+    """
+    按匹配到的区域提取本地数据。单区域：精确匹配 → 模糊 contains → 占位；
+    多区域：数值列取均值、非数值列取第一行，区域列填显示名。
+    返回 (local_info, matched_rows_data)；没提到数据时 matched_rows_data 为空列表。
+    """
+    import numpy as np
+
+    col = df[area_column].astype(str)
+    fuzzy_name = matched_areas[0] if matched_areas else matched_area
+    try:
+        if len(matched_areas) > 1:
+            rows = df[col.isin(matched_areas)]
+            if rows.empty:
+                print(f"  ⚠️ 未找到匹配区域的数据行，尝试模糊匹配 '{fuzzy_name}'")
+                rows = df[col.str.contains(fuzzy_name, na=False)]
+            if rows.empty:
+                return {area_column: matched_area, "备注": "未找到详细数据"}, []
+
+            info = {area_column: matched_area}
+            for c in rows.select_dtypes(include=[np.number]).columns:
+                info[c] = rows[c].mean()
+            for c in rows.select_dtypes(exclude=[np.number]).columns:
+                if c != area_column:
+                    info[c] = rows[c].iloc[0]
+            return info, rows.to_dict("records")
+
+        rows = df[col == matched_area]
+        if rows.empty:
+            rows = df[col.str.contains(fuzzy_name, na=False)]
+        if rows.empty:
+            return {area_column: matched_area, "备注": "未找到详细数据"}, []
+        info = rows.iloc[0].to_dict()
+        return info, [info]
+    except Exception as e:
+        print(f"  ⚠️ 数据提取失败: {e}")
+        return {area_column: matched_area, "备注": "数据提取失败"}, []
 
 
 def load_hongkong_data(file_path: str = "hongkong_llm_data.xlsx") -> pd.DataFrame:

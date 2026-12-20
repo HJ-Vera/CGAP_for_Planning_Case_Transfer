@@ -1,6 +1,5 @@
 import asyncio
 import json
-import numpy as np
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -8,7 +7,7 @@ from state import AgentState
 import config
 from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD, HONGKONG_DATA_FILE
 from llm import get_llm
-from tools.data_loader import load_hongkong_data, read_md_file
+from tools.data_loader import load_hongkong_data, read_md_file, detect_area_column, extract_local_data
 from prompts import load_prompt
 from tools.data_analysis import analyze_regional_data
 from services.search_service import SearchService
@@ -67,18 +66,8 @@ async def scenario_deconstruction_agent(state: AgentState) -> AgentState:
     print(f"  AI理解: {response_text}")
 
     # 智能提取区域列名
-    area_column = None
-    for col in df.columns:
-        col_str = str(col)
-        if any(keyword in col_str for keyword in ["区", "區", "district", "area", "選區", "地区", "region"]):
-            area_column = col
-            break
-
-    if area_column is None:
-        area_column = df.columns[0]
-        print(f"  ⚠️ 使用第一列作为区域列: {area_column}")
-    else:
-        print(f"  ✅ 识别区域列: {area_column}")
+    area_column = detect_area_column(df)
+    print(f"  ✅ 识别区域列: {area_column}")
 
     table_summary = response_text  # 使用前300字符作为总结
 
@@ -141,68 +130,9 @@ async def scenario_deconstruction_agent(state: AgentState) -> AgentState:
     # ========== 第四步: 提取匹配区域的详细数据 ==========
     if len(matched_areas) > 1:
         print(f"\n📈 步骤 4: 提取 {len(matched_areas)} 个匹配区域的详细数据并计算平均值...")
-        matched_rows_data = []
-        try:
-            # 提取所有匹配区域的数据行
-            matched_rows = df[df[area_column].astype(str).isin(matched_areas)]
-            if not matched_rows.empty:
-                print(f"  ✅ 找到 {len(matched_rows)} 个匹配区域的数据行")
-                # 计算数值列的平均值
-                numeric_cols = matched_rows.select_dtypes(include=[np.number]).columns
-                avg_data = {}
-                # 区域列使用多个区域名的拼接（与matched_area一致）
-                avg_data[area_column] = matched_area
-                # 对于数值列，计算平均值
-                for col in numeric_cols:
-                    avg_data[col] = matched_rows[col].mean()
-                # 对于非数值列，使用第一个区域的值或留空
-                non_numeric_cols = matched_rows.select_dtypes(exclude=[np.number]).columns
-                for col in non_numeric_cols:
-                    if col != area_column:
-                        avg_data[col] = matched_rows[col].iloc[0] if not matched_rows[col].empty else ""
-                local_info = avg_data
-                print(f"  ✅ 成功计算平均值，生成平均区域数据")
-                # 保存原始匹配区域的数据行，以备后用
-                matched_rows_data = matched_rows.to_dict('records')
-            else:
-                # 如果没有找到数据，使用第一个匹配区域进行模糊匹配
-                print(f"  ⚠️ 未找到匹配区域的数据行，尝试模糊匹配第一个区域")
-                local_data_row = df[df[area_column].astype(str).str.contains(original_matched_area, na=False)]
-                if not local_data_row.empty:
-                    local_info = local_data_row.iloc[0].to_dict()
-                    print(f"  ✅ 通过模糊匹配提取数据")
-                else:
-                    local_info = {area_column: matched_area, "备注": "未找到详细数据"}
-                    print(f"  ⚠️ 未找到数据,使用默认信息")
-                    matched_rows_data = []
-        except Exception as e:
-            print(f"  ⚠️ 数据提取失败: {e}")
-            local_info = {area_column: matched_area, "备注": "数据提取失败"}
-            matched_rows_data = []
     else:
         print(f"\n📈 步骤 4: 提取区域 '{matched_area}' 的详细数据...")
-        matched_rows_data = []
-        try:
-            local_data_row = df[df[area_column].astype(str) == matched_area]
-
-            if not local_data_row.empty:
-                local_info = local_data_row.iloc[0].to_dict()
-                matched_rows_data = [local_info]
-                print(f"  ✅ 成功提取 {len(local_info)} 个数据字段")
-            else:
-                # 再次尝试模糊匹配
-                local_data_row = df[df[area_column].astype(str).str.contains(matched_area, na=False)]
-                if not local_data_row.empty:
-                    local_info = local_data_row.iloc[0].to_dict()
-                    matched_rows_data = [local_info]
-                    print(f"  ✅ 通过模糊匹配提取数据")
-                else:
-                    local_info = {area_column: matched_area, "备注": "未找到详细数据"}
-                    print(f"  ⚠️ 未找到数据,使用默认信息")
-
-        except Exception as e:
-            print(f"  ⚠️ 数据提取失败: {e}")
-            local_info = {area_column: matched_area, "备注": "数据提取失败"}
+    local_info, matched_rows_data = extract_local_data(df, area_column, matched_areas, matched_area)
 
     # ========== 第五步: 深度分析本地数据 ==========
     md_content = ""

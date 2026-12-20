@@ -194,10 +194,15 @@ class SBERTScorer:
 class HybridRetriever:
     """BM25 + SBERT RRF (Reciprocal Rank Fusion) 混合检索器"""
 
-    def __init__(self, rrf_k: int = 60, sbert_model_name: str = SBERT_MODEL_NAME):
+    def __init__(
+        self,
+        rrf_k: int = 60,
+        sbert_model_name: str = SBERT_MODEL_NAME,
+        sbert: Optional["SBERTScorer"] = None,
+    ):
         self.rrf_k = rrf_k
         self.bm25 = BM25Scorer()
-        self.sbert = SBERTScorer(sbert_model_name)
+        self.sbert = sbert if sbert is not None else SBERTScorer(sbert_model_name)
 
         self._doc_texts: List[str] = []
         self._doc_languages: List[str] = []

@@ -10,7 +10,6 @@ import json
 import re
 from typing import Any, Dict, List
 
-import numpy as np
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -19,16 +18,16 @@ from prompts import load_prompt
 from config import (
     TOKEN_LIMITS, HONGKONG_DATA_FILE,
     PLANNING_KNOWLEDGE_MD, OUTPUT_DIR, GEOJSON_PATH,
-    BM25_CANDIDATE_K, FINAL_CASE_COUNT, HYBRID_ALPHA, SBERT_MODEL_NAME,
+    BM25_CANDIDATE_K, FINAL_CASE_COUNT, SBERT_MODEL_NAME,
     SKIP_SEMANTIC_SCHOLAR,
 )
-from tools.data_loader import load_hongkong_data, read_md_file
+from tools.data_loader import load_hongkong_data, read_md_file, detect_area_column, extract_local_data
 from tools.data_analysis import analyze_regional_data
 from tools.search import (
     search_serper, search_academic_sources,
     search_semantic_scholar, search_google_scholar_alternative, search_arxiv,
 )
-from tools.web_fetcher import fetch_webpage_content, fetch_webpage_content_alternative
+from tools.web_fetcher import fetch_with_fallback
 from tools.retrieval import HybridRetriever, _deduplicate
 from tools.deep_research import deep_case_research
 
@@ -78,15 +77,7 @@ def _exec_analyze_local_data(state: PlanExecuteState, task: SubTask) -> Dict:
     df = load_hongkong_data(HONGKONG_DATA_FILE)
 
     # 识别区域列
-    area_column = None
-    for col in df.columns:
-        col_str = str(col)
-        if any(kw in col_str for kw in ["区", "區", "district", "area", "選區", "地区", "region"]):
-            area_column = col
-            break
-    if area_column is None:
-        area_column = df.columns[0]
-
+    area_column = detect_area_column(df)
     all_areas = df[area_column].astype(str).tolist()
 
     # ── 用和 scenario_agent 一样的完整 prompt 做区域匹配 ──
@@ -135,30 +126,8 @@ def _exec_analyze_local_data(state: PlanExecuteState, task: SubTask) -> Dict:
 
     print(f"    ✅ 匹配到 {len(matched_areas)} 个区域: {', '.join(matched_areas[:5])}")
 
-    # ── 多区域平均值处理（和 scenario_agent 一致）──
-    import numpy as np
-
-    if len(matched_areas) > 1:
-        matched_rows = df[df[area_column].astype(str).isin(matched_areas)]
-        if not matched_rows.empty:
-            numeric_cols = matched_rows.select_dtypes(include=[np.number]).columns
-            avg_data = {area_column: matched_area}
-            for col in numeric_cols:
-                avg_data[col] = matched_rows[col].mean()
-            non_numeric_cols = matched_rows.select_dtypes(exclude=[np.number]).columns
-            for col in non_numeric_cols:
-                if col != area_column:
-                    avg_data[col] = matched_rows[col].iloc[0] if not matched_rows[col].empty else ""
-            local_info = avg_data
-        else:
-            local_info = {area_column: matched_area, "备注": "未找到数据"}
-    else:
-        local_data_row = df[df[area_column].astype(str) == matched_area]
-        if not local_data_row.empty:
-            local_info = local_data_row.iloc[0].to_dict()
-        else:
-            local_data_row = df[df[area_column].astype(str).str.contains(matched_areas[0], na=False)]
-            local_info = local_data_row.iloc[0].to_dict() if not local_data_row.empty else {area_column: matched_area}
+    # 提取本地数据（多区域取均值），与 scenario_agent 共用
+    local_info, _matched_rows = extract_local_data(df, area_column, matched_areas, matched_area)
 
     # 聚类分析
     result_text = analyze_regional_data(df, matched_area, output_dir=OUTPUT_DIR, matched_areas=matched_areas)
@@ -414,22 +383,10 @@ def _exec_deep_research_case(state: PlanExecuteState, task: SubTask) -> Dict:
             chat = get_llm(type="chat")
             initial_content = ""
             if url:
-                try:
-                    initial_content = fetch_webpage_content(url, max_length=30000)
-                    if "内容解析失败" in initial_content or len(initial_content) < 2000:
-                        print(f"    ⚠️ 主方法效果不佳，尝试备用方法...")
-                        initial_content = fetch_webpage_content_alternative(url, max_length=30000)
-
-                        if initial_content and not initial_content.startswith("网页访问"):
-                            print(f"    ✅ 抓取网页内容: {len(initial_content)} 字符")
-                        else:
-                            print(f"    ⚠️ {initial_content}")
-                            initial_content = snippet
-
-                    print(f"    📄 抓取内容: {len(initial_content)} 字符")
-                except Exception as e:
-                    print(f"    ⚠️ 抓取失败: {str(e)[:50]}")
-                    initial_content = snippet
+                initial_content = fetch_with_fallback(
+                    url, max_length=30000, min_length=2000, fallback_text=snippet,
+                )
+                print(f"    📄 抓取内容: {len(initial_content)} 字符")
 
             # 检查内容是否充足
             if initial_content and len(initial_content) >= 2000:
@@ -470,22 +427,10 @@ def _exec_deep_research_case(state: PlanExecuteState, task: SubTask) -> Dict:
         chat = get_llm(type="chat")
         initial_content = ""
         if url:
-            try:
-                initial_content = fetch_webpage_content(url, max_length=30000)
-                if "内容解析失败" in initial_content or len(initial_content) < 2000:
-                    print(f"    ⚠️ 主方法效果不佳，尝试备用方法...")
-                    initial_content = fetch_webpage_content_alternative(url, max_length=30000)
-
-                    if initial_content and not initial_content.startswith("网页访问"):
-                        print(f"    ✅ 抓取网页内容: {len(initial_content)} 字符")
-                    else:
-                        print(f"    ⚠️ {initial_content}")
-                        initial_content = snippet
-
-                print(f"    📄 抓取内容: {len(initial_content)} 字符")
-            except Exception as e:
-                print(f"    ⚠️ 抓取失败: {str(e)[:50]}")
-                initial_content = snippet
+            initial_content = fetch_with_fallback(
+                url, max_length=30000, min_length=2000, fallback_text=snippet,
+            )
+            print(f"    📄 抓取内容: {len(initial_content)} 字符")
 
         if not initial_content or len(initial_content) < 2000:
             initial_content = snippet
@@ -565,61 +510,25 @@ def _exec_hybrid_retrieval(state: PlanExecuteState, task: SubTask) -> List[Dict]
     doc_texts = [f"{r.get('title', '')} {r.get('snippet', '')}" for r in all_results]
     doc_languages = [r.get("language", "en") for r in all_results]
 
-    # ── 初始化检索器，训练 BM25 + 编码 SBERT ──
-    retriever = HybridRetriever(alpha=HYBRID_ALPHA, sbert_model_name=SBERT_MODEL_NAME)
+    # ── BM25 + SBERT + RRF 融合，与 Workflow 共用同一个检索器 ──
+    retriever = HybridRetriever(sbert_model_name=SBERT_MODEL_NAME)
     retriever.fit(doc_texts, doc_languages)
 
     queries = {"en": problem_en or problem_cn, "zh": problem_cn}
-
-    # ── BM25 排名 ──
-    bm25_raw = np.array(retriever.bm25.score_all(queries))
-    bm25_ranking = np.argsort(-bm25_raw)  # 按分数降序排列的 doc index 列表
-
-    # ── SBERT 相似度排名 ──
-    query_vecs = {}
-    for lang, q_text in queries.items():
-        query_vecs[lang] = retriever.sbert.encode([q_text])[0]
-
-    sbert_sims = np.zeros(n_docs)
-    for i in range(n_docs):
-        doc_lang = doc_languages[i]
-        q_vec = query_vecs.get(doc_lang, query_vecs.get("en"))
-        if q_vec is None:
-            continue
-        sbert_sims[i] = retriever.sbert.cosine_similarity(
-            q_vec, retriever._sbert_doc_vecs[i:i+1]
-        )[0]
-    sbert_ranking = np.argsort(-sbert_sims)
-
-    # ── RRF 融合: score(d) = Σ 1/(k + rank_i(d)) ──
-    RRF_K = 60  # 标准 RRF 参数
-    bm25_rank_map = {int(idx): rank + 1 for rank, idx in enumerate(bm25_ranking)}  # doc_idx → rank (1-based)
-    sbert_rank_map = {int(idx): rank + 1 for rank, idx in enumerate(sbert_ranking)}
-
-    rrf_scores = np.zeros(n_docs)
-    for i in range(n_docs):
-        rrf_scores[i] = 1.0 / (RRF_K + bm25_rank_map[i]) + 1.0 / (RRF_K + sbert_rank_map[i])
-
     top_k = min(BM25_CANDIDATE_K, n_docs)
-    top_indices = np.argsort(-rrf_scores)[:top_k]
 
-    # 标记分数到 all_results
-    for idx in top_indices:
-        i = int(idx)
-        all_results[i]["rrf_score"] = float(rrf_scores[i])
-        all_results[i]["bm25_score"] = float(bm25_raw[i])
-        all_results[i]["bm25_rank"] = bm25_rank_map[i]
-        all_results[i]["sbert_similarity"] = float(sbert_sims[i])
-        all_results[i]["sbert_rank"] = sbert_rank_map[i]
-
-    candidates = [all_results[int(idx)] for idx in top_indices]
+    candidates = []
+    for idx, rrf_score, bm25_rank, sbert_rank in retriever.retrieve(queries, top_k=top_k):
+        all_results[idx]["rrf_score"] = rrf_score
+        all_results[idx]["bm25_rank"] = bm25_rank
+        all_results[idx]["sbert_rank"] = sbert_rank
+        candidates.append(all_results[idx])
 
     # 调试输出
-    print(f"    🔍 RRF 融合检索结果 (k={RRF_K}):")
+    print(f"    🔍 RRF 融合检索结果 (k={retriever.rrf_k}):")
     for i, c in enumerate(candidates[:10]):
         print(f"    {i+1}. RRF:{c['rrf_score']:.5f} | "
-              f"BM25 rank:{c.get('bm25_rank',0)} ({c.get('bm25_score',0):.2f}) | "
-              f"SBERT rank:{c.get('sbert_rank',0)} ({c.get('sbert_similarity',0):.3f})")
+              f"BM25 rank:{c['bm25_rank']} | SBERT rank:{c['sbert_rank']}")
         print(f"       {c['title'][:80]} | {c['url']}")
 
     # ── LLM 选择最终案例 ──

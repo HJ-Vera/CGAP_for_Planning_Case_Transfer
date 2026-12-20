@@ -110,6 +110,24 @@ async def async_fetch_webpage_content_alternative(url: str, max_length: int = 10
         return f"备用方法也失败: {str(e)[:100]}"
 
 
+_FETCH_FAILURE_PREFIXES = ("网页访问", "备用方法也失败")
+
+
+async def async_fetch_with_fallback(url: str, max_length: int = 30000, min_length: int = 100,
+                                    fallback_text: str = "") -> str:
+    """异步版：主抓取 → 不佳则备用抓取 → 仍失败或异常则返回 fallback_text。"""
+    try:
+        content = await async_fetch_webpage_content(url, max_length=max_length)
+        if (content.startswith(_FETCH_FAILURE_PREFIXES) or "内容解析失败" in content
+                or len(content) < min_length):
+            content = await async_fetch_webpage_content_alternative(url, max_length=max_length)
+            if not content or content.startswith(_FETCH_FAILURE_PREFIXES):
+                return fallback_text
+        return content
+    except Exception:
+        return fallback_text
+
+
 async def _extract_pdf_text(pdf_bytes: bytes, max_length: int) -> str:
     """PDF 文本提取（同步 CPU-bound 操作，在线程池中执行）"""
     from tools.web_fetcher import extract_pdf_text
