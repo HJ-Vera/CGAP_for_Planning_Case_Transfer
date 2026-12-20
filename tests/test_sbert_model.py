@@ -52,6 +52,7 @@ def test_local_models_dir_is_preferred_when_it_exists(tmp_path):
 def test_loader_receives_the_resolved_local_path(monkeypatch, tmp_path):
     import tools.retrieval as r
 
+    monkeypatch.setattr(r, "_MODELS_DIR", str(tmp_path))
     (tmp_path / r.SBERT_MODEL_NAME).mkdir()
     loads = []
 

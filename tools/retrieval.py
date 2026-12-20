@@ -166,11 +166,12 @@ class BM25Scorer:
 # ==============================================================
 
 _MODEL_CACHE: Dict[str, "SentenceTransformer"] = {}
+_MODELS_DIR = "./models"   # download.py 把 HF 模型下到这里；没有就回退到 HF 模型名
 
 
-def _resolve_model_path(model_name: str, models_dir: str = "./models") -> str:
-    """本地 ./models/<name> 存在就用本地目录，否则按 HF 模型名加载。"""
-    local = os.path.join(models_dir, model_name)
+def _resolve_model_path(model_name: str, models_dir: str = None) -> str:
+    """本地 <_MODELS_DIR>/<name> 存在就用本地目录，否则按 HF 模型名加载。"""
+    local = os.path.join(models_dir or _MODELS_DIR, model_name)
     return local if os.path.isdir(local) else model_name
 
 
