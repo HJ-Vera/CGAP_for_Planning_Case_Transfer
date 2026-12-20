@@ -35,11 +35,6 @@ def load_prompt(agent: str, name: str, **kwargs: Any) -> str:
     # 处理 chr(10) 等特殊替换 - 如果原始代码用了 chr(10).join()
     # 这些在传入 kwargs 时就已经是拼接好的字符串，所以直接用 Template
 
-    tmpl = Template(template_text)
-    try:
-        return tmpl.substitute(**kwargs)
-    except KeyError as e:
-        missing = str(e).strip("'")
-        print(f"  ⚠️ Prompt 模板缺少变量: {missing}, 使用空字符串替代")
-        # safe_substitute 不会报错，缺失变量保留原样
-        return tmpl.safe_substitute(**kwargs)
+    # 缺变量直接抛 KeyError，不再 safe_substitute 兜底：
+    # 兜底会把 "$var" 原样发给模型，只有一行控制台警告，极难发现。
+    return Template(template_text).substitute(**kwargs)
