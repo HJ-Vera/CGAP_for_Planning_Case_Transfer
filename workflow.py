@@ -6,6 +6,7 @@
 from langgraph.graph import StateGraph, END
 
 from state import AgentState, case_result_key
+from pipeline import STAGES, MAX_REVIEW_ITERATIONS, REVIEW_PASSED, REVIEW_RETRY, case_query_step_ids, ordered_step_ids, edges
 from agents.scenario_agent import scenario_deconstruction_agent
 from agents.case_query_agent import case_query_agent
 from agents.gap_analysis_agent import gap_analysis_agent
@@ -36,93 +37,53 @@ def _wrap_with_checkpoint(step_name: str, fn):
 
 def build_workflow(ckpt: CheckpointManager = None):
     """
-    构建 LangGraph 工作流。
+    构建 LangGraph 工作流。节点、顺序、并行分组、评审循环全部来自 pipeline.STAGES。
 
     案例查询阶段采用 Fan-out / Fan-in 并行模式：
        scenario_deconstruction
             ├─▶ case_query_1 ─┐
-            ├─▶ case_query_2 ─┼─▶ gap_analysis ─▶ ...
+            ├─▶ case_query_2 ─┼─▶ gap_analysis ─▶ evaluation ⇄ feedback_loop ─▶ generate_report
             └─▶ case_query_3 ─┘
 
     三个节点各自只返回局部状态 {"case_results": {"problem_N": [...]}}，
-    由 state.py 中的 _merge_case_results reducer 自动合并。
-    LangGraph 会等待全部三个分支完成后再推进到 gap_analysis。
+    由 state.py 中的 merge_case_results reducer 自动合并。
     """
     if ckpt:
         set_checkpoint_manager(ckpt)
 
     workflow = StateGraph(AgentState)
 
-    async def _cq1(s):
-        cases = await case_query_agent(s, 0)
-        return {"case_results": {case_result_key(1): cases}}
+    def _case_query_node(i: int):
+        async def _cq(s):
+            cases = await case_query_agent(s, i)
+            return {"case_results": {case_result_key(i + 1): cases}}
+        return _cq
 
-    async def _cq2(s):
-        cases = await case_query_agent(s, 1)
-        return {"case_results": {case_result_key(2): cases}}
+    nodes = {
+        "scenario_deconstruction": scenario_deconstruction_agent,
+        "gap_analysis": gap_analysis_agent,
+        "evaluation": evaluation_agent,
+        "feedback_loop": feedback_loop,
+        "generate_report": generate_final_report,
+    }
+    for i, step_id in enumerate(case_query_step_ids()):
+        nodes[step_id] = _case_query_node(i)
 
-    async def _cq3(s):
-        cases = await case_query_agent(s, 2)
-        return {"case_results": {case_result_key(3): cases}}
+    for step_id in ordered_step_ids():
+        workflow.add_node(step_id, _wrap_with_checkpoint(step_id, nodes[step_id]))
 
-    workflow.add_node(
-        "scenario_deconstruction",
-        _wrap_with_checkpoint("scenario_deconstruction", scenario_deconstruction_agent),
-    )
+    entry = STAGES[0].members[0]
+    review = next(s for s in STAGES if s.review)
+    evaluation_id, feedback_id = review.members
+    final = STAGES[-1].members[0]
 
-    workflow.add_node(
-        "case_query_1",
-        _wrap_with_checkpoint("case_query_1", _cq1),
-    )
-    workflow.add_node(
-        "case_query_2",
-        _wrap_with_checkpoint("case_query_2", _cq2),
-    )
-    workflow.add_node(
-        "case_query_3",
-        _wrap_with_checkpoint("case_query_3", _cq3),
-    )
-
-    workflow.add_node(
-        "gap_analysis",
-        _wrap_with_checkpoint("gap_analysis", gap_analysis_agent),
-    )
-    workflow.add_node(
-        "evaluation",
-        _wrap_with_checkpoint("evaluation", evaluation_agent),
-    )
-    workflow.add_node(
-        "feedback_loop",
-        _wrap_with_checkpoint("feedback_loop", feedback_loop),
-    )
-    workflow.add_node(
-        "generate_report",
-        _wrap_with_checkpoint("generate_report", generate_final_report),
-    )
-
-    workflow.set_entry_point("scenario_deconstruction")
-
-    workflow.add_edge("scenario_deconstruction", "case_query_1")
-    workflow.add_edge("scenario_deconstruction", "case_query_2")
-    workflow.add_edge("scenario_deconstruction", "case_query_3")
-
-    workflow.add_edge("case_query_1", "gap_analysis")
-    workflow.add_edge("case_query_2", "gap_analysis")
-    workflow.add_edge("case_query_3", "gap_analysis")
-
-    workflow.add_edge("gap_analysis", "evaluation")
-
+    workflow.set_entry_point(entry)
+    for a, b in edges():
+        workflow.add_edge(a, b)
     workflow.add_conditional_edges(
-        "evaluation",
-        should_continue,
-        {
-            "generate_report": "generate_report",
-            "feedback_loop": "feedback_loop",
-        },
+        evaluation_id, should_continue, {REVIEW_PASSED: final, REVIEW_RETRY: feedback_id},
     )
-
-    workflow.add_edge("feedback_loop", "generate_report")
-    workflow.add_edge("generate_report", END)
+    workflow.add_edge(final, END)
 
     return workflow.compile()
 
@@ -135,11 +96,13 @@ def visualize_workflow(app):
         print(mermaid_text)
     except Exception as e:
         print(f"无法可视化图结构: {e}")
-        print("\n工作流节点（并行版）:")
-        print("1. scenario_deconstruction (情景解构)")
-        print("2a. case_query_1  ┐")
-        print("2b. case_query_2  ├─ 并行执行")
-        print("2c. case_query_3  ┘")
-        print("3. gap_analysis (差异分析)")
-        print("4. evaluation (评审)")
-        print("5. feedback_loop (反馈循环) / generate_report (生成报告)")
+        print("\n工作流阶段（来自 pipeline.STAGES）:")
+        for i, stage in enumerate(STAGES, 1):
+            names = " / ".join(stage.members)
+            if stage.review:
+                note = f"（评审循环，最多 {MAX_REVIEW_ITERATIONS} 轮）"
+            elif len(stage.members) > 1:
+                note = "（并行）"
+            else:
+                note = ""
+            print(f"{i}. {names}{note}")

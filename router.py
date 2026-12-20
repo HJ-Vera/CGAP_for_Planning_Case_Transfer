@@ -3,12 +3,13 @@
 """
 
 from state import AgentState
+from pipeline import MAX_REVIEW_ITERATIONS, REVIEW_PASSED, REVIEW_RETRY
 
 
 def should_continue(state: AgentState) -> str:
-    """决定工作流是否继续"""
+    """评审未通过且未达轮数上限则回到 feedback_loop 再评审，否则出报告。"""
     if state.get("is_complete", False):
-        return "generate_report"
-    if state.get("iteration_count", 0) >= 3:   # 最多重试3次
-        return "generate_report"
-    return "feedback_loop"
+        return REVIEW_PASSED
+    if state.get("iteration_count", 0) >= MAX_REVIEW_ITERATIONS:
+        return REVIEW_PASSED
+    return REVIEW_RETRY

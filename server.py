@@ -23,7 +23,8 @@ from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import config
-from state import AgentState, case_result_key
+from state import AgentState, case_result_key, merge_case_results
+from pipeline import STEP_LABELS, MAX_REVIEW_ITERATIONS, ordered_step_ids, case_query_step_ids
 
 import langsmith
 
@@ -214,15 +215,8 @@ def _send_agent_result(msg_queue: queue.Queue, step_id: str, title: str, markdow
     })
 
 
-WORKFLOW_STEPS = [
-    ("scenario_deconstruction", "\u60c5\u666f\u89e3\u6784",     "\u5206\u6790\u672c\u5730\u6570\u636e\u4e0e\u60c5\u5883"),
-    ("case_query_1",            "\u6848\u4f8b\u67e5\u8be2 #1",  "\u641c\u7d22\u7b2c\u4e00\u4e2a\u6838\u5fc3\u95ee\u9898\u7684\u5168\u7403\u6848\u4f8b"),
-    ("case_query_2",            "\u6848\u4f8b\u67e5\u8be2 #2",  "\u641c\u7d22\u7b2c\u4e8c\u4e2a\u6838\u5fc3\u95ee\u9898\u7684\u5168\u7403\u6848\u4f8b"),
-    ("case_query_3",            "\u6848\u4f8b\u67e5\u8be2 #3",  "\u641c\u7d22\u7b2c\u4e09\u4e2a\u6838\u5fc3\u95ee\u9898\u7684\u5168\u7403\u6848\u4f8b"),
-    ("gap_analysis",            "\u5dee\u5f02\u5206\u6790",     "\u5bf9\u6bd4\u5168\u7403\u7ecf\u9a8c\u4e0e\u672c\u5730\u60c5\u5883"),
-    ("evaluation",              "\u65b9\u6848\u8bc4\u5ba1",     "\u8bc4\u4f30\u89c4\u5212\u65b9\u6848\u8d28\u91cf"),
-    ("generate_report",         "\u751f\u6210\u62a5\u544a",     "\u64b0\u5199\u6700\u7ec8\u89c4\u5212\u65b9\u6848"),
-]
+WORKFLOW_STEPS = [(step_id, *STEP_LABELS[step_id])
+                  for step_id in ordered_step_ids() if step_id in STEP_LABELS]
 
 
 async def _run_workflow(task_id: str, user_query: str, msg_queue: queue.Queue):
@@ -320,8 +314,9 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
                            "text": "\u23e9 \u60c5\u666f\u89e3\u6784\u5df2\u5b8c\u6210\uff0c\u8df3\u8fc7"})
 
         await _check_cancelled()
-        pending_indices = [i for i in range(3)
-                           if f"case_query_{i + 1}" not in completed_steps]
+        case_step_ids = case_query_step_ids()
+        pending_indices = [i for i, step_id in enumerate(case_step_ids)
+                           if step_id not in completed_steps]
 
         if pending_indices:
             msg_queue.put({"type": "status", "agent": "case_query",
@@ -330,7 +325,7 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
             state_snapshot = dict(state)
 
             async def _make_case_task(idx: int):
-                step_id = f"case_query_{idx + 1}"
+                step_id = case_step_ids[idx]
 
                 async def _fn():
                     cases = await case_query_agent(state_snapshot, idx)
@@ -351,14 +346,11 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
                 *[_make_case_task(i) for i in pending_indices]
             )
             for step_id, partial_results in tasks_results:
-                state["case_results"] = {
-                    **state.get("case_results", {}),
-                    **partial_results,
-                }
+                state["case_results"] = merge_case_results(state.get("case_results", {}), partial_results)
                 ckpt.save(state, step_id)
         else:
-            for i in range(1, 4):
-                msg_queue.put({"type": "step_done", "step_id": f"case_query_{i}"})
+            for step_id in case_step_ids:
+                msg_queue.put({"type": "step_done", "step_id": step_id})
             msg_queue.put({"type": "status", "agent": "case_query",
                            "text": "\u23e9 \u6240\u6709\u6848\u4f8b\u67e5\u8be2\u5df2\u5b8c\u6210\uff0c\u8df3\u8fc7"})
 
@@ -380,8 +372,7 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
             msg_queue.put({"type": "status", "agent": "gap_analysis",
                            "text": "\u23e9 \u5dee\u5f02\u5206\u6790\u5df2\u5b8c\u6210\uff0c\u8df3\u8fc7"})
 
-        max_iterations = 3
-        for iteration in range(max_iterations):
+        for iteration in range(MAX_REVIEW_ITERATIONS):
             await _check_cancelled()
             state = await _run_step_async(task_id, msg_queue, "evaluation",
                                           lambda: evaluation_agent(state), cancel_event)

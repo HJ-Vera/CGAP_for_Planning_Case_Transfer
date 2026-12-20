@@ -40,7 +40,8 @@ logging.getLogger('bs4.dammit').setLevel(logging.ERROR)
 
 import config
 from workflow import build_workflow, visualize_workflow
-from state import case_result_key
+from state import case_result_key, merge_case_results
+from pipeline import STAGES, MAX_REVIEW_ITERATIONS, REVIEW_PASSED
 from tools.search import (
     search_semantic_scholar,
     search_google_scholar_alternative,
@@ -202,7 +203,7 @@ async def main(user_query: str, resume_run_id: str = None):
 
 
 async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
-    """从 checkpoint 恢复执行 — 直接调用 agent 函数，跳过已完成步骤"""
+    """从 checkpoint 恢复执行 — 按 pipeline.STAGES 顺序直接调用 agent，跳过已完成步骤"""
     from agents.scenario_agent import scenario_deconstruction_agent
     from agents.case_query_agent import case_query_agent
     from agents.gap_analysis_agent import gap_analysis_agent
@@ -211,64 +212,63 @@ async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
     from agents.report_generator import generate_final_report
     from router import should_continue
 
-    completed_steps = set(ckpt.get_completed_steps())
+    single_agents = {
+        "scenario_deconstruction": scenario_deconstruction_agent,
+        "gap_analysis": gap_analysis_agent,
+        "evaluation": evaluation_agent,
+        "feedback_loop": feedback_loop,
+        "generate_report": generate_final_report,
+    }
 
-    if "generate_report" in completed_steps:
+    completed_steps = set(ckpt.get_completed_steps())
+    if STAGES[-1].members[0] in completed_steps:
         print("✅ 上次已经完成了所有步骤")
         return saved_state
 
     state = saved_state
     print(f"⏭️ 跳过已完成步骤: {sorted(completed_steps)}")
 
+    async def _run_single(step_id: str):
+        nonlocal state
+        print(f"\n▶️ 执行: {step_id}")
+        state = await single_agents[step_id](state)
+        ckpt.save(state, step_id)
+
+    async def _run_case_queries(members):
+        nonlocal state
+        pending = [i for i, m in enumerate(members) if m not in completed_steps]
+        if not pending:
+            return
+        print(f"\n▶️ 执行案例查询: {[members[i] for i in pending]}")
+        state_snapshot = dict(state)
+        sem = asyncio.Semaphore(len(members))  # 几个节点就允许几个并发
+
+        async def _run_case(idx):
+            async with sem:
+                cases = await case_query_agent(state_snapshot, idx)
+            return idx, {case_result_key(idx + 1): cases}
+
+        for idx, partial in await asyncio.gather(*[_run_case(i) for i in pending]):
+            state["case_results"] = merge_case_results(state.get("case_results", {}), partial)
+            ckpt.save(state, members[idx])
+            print(f"  ✅ {members[idx]} 完成")
+
     try:
-        # ── Step 1: 情景解构 ──
-        if "scenario_deconstruction" not in completed_steps:
-            print("\n▶️ 执行: scenario_deconstruction")
-            state = await scenario_deconstruction_agent(state)
-            ckpt.save(state, "scenario_deconstruction")
-
-        # ── Step 2: 案例查询（只跑缺失的） ──
-        pending = [i for i in range(3) if f"case_query_{i + 1}" not in completed_steps]
-        if pending:
-            print(f"\n▶️ 执行案例查询: {[f'case_query_{i+1}' for i in pending]}")
-            state_snapshot = dict(state)
-            _agent_sem = asyncio.Semaphore(3)  # 最多同时跑3个case_query_agent
-
-            async def _run_case(idx):
-                async with _agent_sem:
-                    cases = await case_query_agent(state_snapshot, idx)
-                return idx, {case_result_key(idx + 1): cases}
-
-            tasks = [_run_case(i) for i in pending]
-            results_list = await asyncio.gather(*tasks)
-            for idx, partial in results_list:
-                state["case_results"] = {**state.get("case_results", {}), **partial}
-                step_id = f"case_query_{idx + 1}"
-                ckpt.save(state, step_id)
-                print(f"  ✅ {step_id} 完成")
-
-        # ── Step 3: 差异分析 ──
-        if "gap_analysis" not in completed_steps:
-            print("\n▶️ 执行: gap_analysis")
-            state = await gap_analysis_agent(state)
-            ckpt.save(state, "gap_analysis")
-
-        # ── Step 4: 评审循环 ──
-        for iteration in range(3):
-            print(f"\n▶️ 执行: evaluation (第 {iteration + 1} 轮)")
-            state = await evaluation_agent(state)
-            ckpt.save(state, "evaluation")
-
-            if should_continue(state) == "generate_report":
-                break
-            print("  🔄 方案需要改进，启动反馈...")
-            state = await feedback_loop(state)
-            ckpt.save(state, "feedback_loop")
-
-        # ── Step 5: 生成报告 ──
-        print("\n▶️ 执行: generate_report")
-        state = await generate_final_report(state)
-        ckpt.save(state, "generate_report")
+        for stage in STAGES:
+            if stage.review:
+                evaluation, feedback_id = stage.members
+                for iteration in range(MAX_REVIEW_ITERATIONS):
+                    print(f"\n▶️ 执行: {evaluation} (第 {iteration + 1} 轮)")
+                    await _run_single(evaluation)
+                    if should_continue(state) == REVIEW_PASSED:
+                        break
+                    print("  🔄 方案需要改进，启动反馈...")
+                    await _run_single(feedback_id)
+            elif len(stage.members) == 1:
+                if stage.members[0] not in completed_steps:
+                    await _run_single(stage.members[0])
+            else:
+                await _run_case_queries(stage.members)
 
         print("\n" + "=" * 60)
         print("📊 最终报告")

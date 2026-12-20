@@ -28,10 +28,10 @@ def case_result_key(n: int) -> str:
     return f"problem_{n}"
 
 
-def _merge_case_results(existing: Dict, update: Dict) -> Dict:
+def merge_case_results(existing: Dict, update: Dict) -> Dict:
     """
-    合并来自并行 case_query 节点的局部 case_results 更新。
-    LangGraph 并行分支写同一个 key 时，会依次调用此 reducer。
+    并行 case_query 节点各自返回局部 {"problem_N": [...]}，这里是唯一的合并规则。
+    LangGraph 走 Annotated reducer；main.py / server.py 手动驱动时也调用它。
     """
     return {**existing, **update}
 
@@ -48,8 +48,8 @@ class AgentState(TypedDict):
     rewritten_problems: List[str]
 
     # 案例查询阶段
-    # Annotated + reducer：允许三个并行节点分别写入 problem_1/2/3，自动合并
-    case_results: Annotated[Dict[str, List[Dict]], _merge_case_results]
+    # Annotated + reducer：三个并行节点分别写入 problem_1/2/3，自动合并
+    case_results: Annotated[Dict[str, List[Dict]], merge_case_results]
 
     # 差异分析阶段
     gap_analysis: Dict

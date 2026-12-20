@@ -9,6 +9,7 @@ import re
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from state import AgentState
+from pipeline import MAX_REVIEW_ITERATIONS
 import config
 from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD
 from llm import get_llm
@@ -129,7 +130,7 @@ async def evaluation_agent(state: AgentState) -> AgentState:
         print("\n✅ 方案通过评审,准备生成最终报告")
     else:
         state["iteration_count"] = state.get("iteration_count", 0) + 1
-        if state["iteration_count"] >= 3:
+        if state["iteration_count"] >= MAX_REVIEW_ITERATIONS:
             state["is_complete"] = True
             print("\n⚠️ 已达最大迭代次数,强制生成报告")
         else:
