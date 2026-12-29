@@ -30,7 +30,7 @@ async def evaluation_agent(state: AgentState) -> AgentState:
 
     llm = get_llm(max_tokens=TOKEN_LIMITS["evaluation_agent"])
     # 简化评估prompt
-    if not config.USE_GAP_ANALYSIS:
+    if not config.setting("USE_GAP_ANALYSIS"):
         print("⚠️ 差异分析已关闭，使用全球案例总结代替")
         summaries = []
         core_problems = state.get("core_problems", [])

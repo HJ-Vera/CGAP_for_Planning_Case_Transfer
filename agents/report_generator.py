@@ -195,9 +195,9 @@ async def generate_final_report(state: AgentState) -> AgentState:
         rewritten_problem_2=state["rewritten_problems"][1] if len(state["rewritten_problems"]) > 1 else "",
         rewritten_problem_3=state["rewritten_problems"][2] if len(state["rewritten_problems"]) > 2 else "",
     )
-    if not config.USE_LOCAL_ANALYSIS:
+    if not config.setting("USE_LOCAL_ANALYSIS"):
         prompt = promptb
-    elif not config.USE_GAP_ANALYSIS:
+    elif not config.setting("USE_GAP_ANALYSIS"):
         prompt = promptc
     else:
         prompt = prompta
@@ -237,8 +237,8 @@ async def generate_final_report(state: AgentState) -> AgentState:
 
             # 保存报告到文件
             safe_query = re.sub(r'[\\/:*?"<>|]', '_', str(state['user_query'][:50]))
-            os.makedirs(OUTPUT_DIR, exist_ok=True)
-            report_filename = os.path.join(OUTPUT_DIR, f"final_report_{safe_query}.md")
+            os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+            report_filename = os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), f"final_report_{safe_query}.md")
 
             # 收集所有案例的详细分析并追加到文件
             print("📋 收集案例详细分析...")
@@ -277,7 +277,7 @@ async def generate_final_report(state: AgentState) -> AgentState:
             print(f"💾 报告已保存: {report_filename}")
 
             # 保存案例分析摘要（便于调试）
-            summary_filename = os.path.join(OUTPUT_DIR, f"case_summary_{safe_query}.txt")
+            summary_filename = os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), f"case_summary_{safe_query}.txt")
             with open(summary_filename, "w", encoding="utf-8") as f:
                 f.write(f"报告生成时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
                 f.write(f"原始问题: {state['user_query']}\n\n")

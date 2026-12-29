@@ -134,7 +134,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
     print(f"\n✅ 去重后共 {len(all_results)} 个结果 (英文: {en_count}, 中文: {zh_count})")
 
     # ========== 第三步: 混合检索筛选 ==========
-    if config.USE_HYBRID:
+    if config.setting("USE_HYBRID"):
         print(f"\n🎯 步骤 3: BM25 + Sentence-BERT 混合检索筛选...")
 
         doc_texts = [f"{r['title']} {r['snippet']}" for r in all_results]
@@ -218,7 +218,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
     selected_cases = []
     used = set()
 
-    if config.USE_HYBRID:
+    if config.setting("USE_LLM_SELECTION"):
         print(f"\n🤖 步骤 4: LLM 智能选择最终案例...")
 
         # ... 原来的 LLM 选择代码保持不动 ...
@@ -339,7 +339,7 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
         case_num = len(structured_cases) + 1
 
         # ── 5.3 Gap-Driven深度研究（替换原提取+补全逻辑）─────────────
-        if not config.USE_DEEP_RESEARCH:
+        if not config.setting("USE_DEEP_RESEARCH"):
             print(f"    ⏭️ 跳过深度研究（消融模式），只用初步抓取内容")
             print(f"    🧠 综合分析...")
 
@@ -405,8 +405,8 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
         # ── 5.3 保存报告文件（逻辑不变）──────────────────────────────
         try:
             sanitized_title = re.sub(r'[\\/:*?"<>|]', '_', str(case['title']))
-            os.makedirs(OUTPUT_DIR, exist_ok=True)
-            report_path = os.path.join(OUTPUT_DIR, f"comprehensive_analysis_{sanitized_title}.md")
+            os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+            report_path = os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), f"comprehensive_analysis_{sanitized_title}.md")
             with open(report_path, "w", encoding="utf-8") as f:
                 f.write(final_report)
             print(f"    💾 报告已保存: {report_path}")
@@ -519,8 +519,8 @@ async def case_query_agent(state, problem_index: int) -> List[Dict]:
     print(f"📊 global_summary 长度: {len(global_summary)} 字符")
 
     safe_name = re.sub(r'[\\/:*?"<>|\s]', '_', str(problem_cn))
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    with open(os.path.join(OUTPUT_DIR, f"global_summary_{safe_name}.md"), "w", encoding="utf-8") as f:
+    os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+    with open(os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), f"global_summary_{safe_name}.md"), "w", encoding="utf-8") as f:
         f.write(global_summary)
 
     return structured_cases

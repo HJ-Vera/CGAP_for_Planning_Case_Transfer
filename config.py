@@ -64,8 +64,33 @@ SEARCH_MAX_RESULTS = 50     # 每次搜索返回的最大结果数
 ACADEMIC_SEARCH_LIMIT = 50  # 学术搜索返回的最大结果数
 
 # ========================== 文件路径 ==========================
-DATA_DIR = "./data"
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 OUTPUT_DIR = "./output"
 HONGKONG_DATA_FILE = f"{DATA_DIR}/hongkong_llm_data.xlsx"
 PLANNING_KNOWLEDGE_MD = f"{DATA_DIR}/HK_Planning_Knowledge.md"
 GEOJSON_PATH = f"{DATA_DIR}/hk_districts.geojson"  # 可选，地图文件
+
+
+# 每次运行覆盖配置保存在上下文中，异步任务和线程之间互不影响。
+from contextvars import ContextVar
+from contextlib import contextmanager
+from pathlib import Path
+
+_run_settings = ContextVar("planning_run_settings", default={})
+_UNSET = object()
+
+def setting(name, default=_UNSET):
+    if default is _UNSET:
+        default = globals()[name]
+    return _run_settings.get().get(name, default)
+
+@contextmanager
+def run_settings(values):
+    token = _run_settings.set({**_run_settings.get(), **values})
+    try:
+        yield
+    finally:
+        _run_settings.reset(token)
+
+OUTPUT_DIR = str((Path(__file__).resolve().parent / OUTPUT_DIR).resolve())
+USE_LLM_SELECTION = True

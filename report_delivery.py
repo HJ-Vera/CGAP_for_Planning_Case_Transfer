@@ -4,6 +4,9 @@ import hashlib
 import os
 from pathlib import Path
 import uuid
+from threading import RLock
+
+_commit_lock = RLock()
 
 
 def report_fingerprint(content):
@@ -11,6 +14,11 @@ def report_fingerprint(content):
 
 
 def write_text_atomic(path, content):
+    with _commit_lock:
+        _write_text_atomic(path, content)
+
+
+def _write_text_atomic(path, content):
     path = Path(path)
     prefix = "report" if "report" in path.name else "tmp"
     temporary = path.with_name(f".{prefix}-{uuid.uuid4().hex[:8]}")

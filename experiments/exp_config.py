@@ -31,6 +31,13 @@ TEST_QUERIES = [
 
 # 实验组定义
 EXPERIMENTS = {
+    "ablation_bm25_only": {
+        "mode": "workflow",
+        "use_hybrid_retrieval": False,
+        "use_llm_selection": True,
+        "use_deep_research": True,
+        "description": "单因素消融：仅关闭语义混合排序",
+    },
     # ── 主实验 ──
     "workflow_full": {
         "mode": "workflow",

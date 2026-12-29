@@ -121,7 +121,7 @@ def test_academic_search():
 
 async def main(user_query: str, resume_run_id: str = None):
     """主函数，支持断点恢复"""
-    os.makedirs(config.OUTPUT_DIR, exist_ok=True)
+    os.makedirs(config.setting("OUTPUT_DIR"), exist_ok=True)
 
     print("=" * 60)
     print("🏙️  多智能体城市规划案例分析系统")
@@ -190,7 +190,7 @@ async def main(user_query: str, resume_run_id: str = None):
             print("=" * 60 + "\n")
             print(result["final_report"])
 
-            report_path = os.path.join(config.OUTPUT_DIR, "planning_report.md")
+            report_path = os.path.join(config.setting("OUTPUT_DIR"), "planning_report.md")
             with open(report_path, "w", encoding="utf-8") as f:
                 f.write(result["final_report"])
             print(f"\n💾 报告已保存至: {report_path}")

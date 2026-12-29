@@ -35,7 +35,7 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
 
     gap_analysis_results = {}
 
-    if not config.USE_GAP_ANALYSIS:
+    if not config.setting("USE_GAP_ANALYSIS"):
         print("⚠️ 差异分析已关闭，跳过此步骤")
         state["gap_analysis"] = {}
         state["adaptation_plan"] = "差异分析已关闭，未生成改造方案。"
@@ -75,8 +75,8 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
         analysis_text = response.content.strip()
 
         import os
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        with open(os.path.join(OUTPUT_DIR, f"analysis_text_problem_{i+1}.md"), "w", encoding="utf-8") as f:
+        os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+        with open(os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), f"analysis_text_problem_{i+1}.md"), "w", encoding="utf-8") as f:
             f.write(analysis_text)
 
         gap_analysis_results[problem_key] = {
@@ -120,8 +120,8 @@ async def gap_analysis_agent(state: AgentState) -> AgentState:
 
     # 保存总结
     import os
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    with open(os.path.join(OUTPUT_DIR, "adaptation_plan.md"), "w", encoding="utf-8") as f:
+    os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+    with open(os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), "adaptation_plan.md"), "w", encoding="utf-8") as f:
         f.write(state["adaptation_plan"])
 
     return state

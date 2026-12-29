@@ -9,6 +9,8 @@ import json
 import time
 import traceback
 import asyncio
+import uuid
+import copy
 
 # 把项目根目录加入 path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -23,11 +25,14 @@ from experiments.exp_config import TEST_QUERIES, EXPERIMENTS
 def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index: int) -> dict:
     """跑一组实验的一个查询，按标准目录结构保存所有产出物"""
 
+    exp_cfg = copy.deepcopy(exp_cfg)
     mode = exp_cfg.get("mode", "workflow")
 
     # 创建输出目录
     safe_query = re.sub(r'[\\/:*?"<>|]', '_', query[:20])
-    run_dir = os.path.join(RESULTS_DIR, exp_name, f"query_{query_index+1}_{safe_query}")
+    query_dir = os.path.join(RESULTS_DIR, exp_name, f"query_{query_index+1}_{safe_query}")
+    run_id = uuid.uuid4().hex[:12]
+    run_dir = os.path.join(query_dir, "runs", run_id)
     cases_dir = os.path.join(run_dir, "cases")
     os.makedirs(cases_dir, exist_ok=True)
 
@@ -36,6 +41,8 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
         "query": query,
         "query_index": query_index,
         "mode": mode,
+        "run_id": run_id,
+        "query_id": f"Q{query_index+1:03d}",
         "config": exp_cfg,
         "start_time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "run_dir": run_dir,
@@ -47,17 +54,32 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
         write_text_atomic(meta_path, json.dumps(
             {k: v for k, v in result.items() if k != "run_dir"},
             ensure_ascii=False, indent=2, default=str))
+        latest = {k: v for k, v in result.items() if k != "run_dir"}
+        if latest.get("report_file"):
+            latest["report_file"] = os.path.join("runs", run_id, "final_report.md")
+        write_text_atomic(os.path.join(query_dir, "meta.json"), json.dumps(
+            latest, ensure_ascii=False, indent=2, default=str))
 
     result["status"] = "running"
     save_metadata()
 
     try:
-        if mode == "single_llm":
-            metrics, report, state = _run_baseline(query)
-        elif mode == "plan_execute":
-            metrics, report, state = _run_plan_execute(query, exp_cfg)
-        else:
-            metrics, report, state = _run_workflow(query, exp_cfg)
+        overrides = {"OUTPUT_DIR": run_dir, "CHECKPOINT_DIR": os.path.join(run_dir, "checkpoints")}
+        for key, flag in (("use_local_analysis", "USE_LOCAL_ANALYSIS"),
+                          ("use_web_search", "USE_WEB_SEARCH"),
+                          ("use_hybrid_retrieval", "USE_HYBRID"),
+                          ("use_deep_research", "USE_DEEP_RESEARCH"),
+                          ("use_gap_analysis", "USE_GAP_ANALYSIS")):
+            overrides[flag] = exp_cfg.get(key, True)
+        overrides["USE_LLM_SELECTION"] = exp_cfg.get("use_llm_selection", exp_cfg.get("use_hybrid_retrieval", True))
+        result["effective_config"] = overrides
+        with config.run_settings(overrides):
+            if mode == "single_llm":
+                metrics, report, state = _run_baseline(query)
+            elif mode == "plan_execute":
+                metrics, report, state = _run_plan_execute(query, exp_cfg)
+            else:
+                metrics, report, state = _run_workflow(query, exp_cfg)
 
         result["metrics"] = metrics
         require_report(report)
@@ -232,14 +254,6 @@ def _run_baseline(query: str) -> tuple:
 
 def _run_workflow(query: str, exp_cfg: dict) -> tuple:
     """Workflow 模式，通过 exp_cfg 开关控制消融"""
-    # 把开关写入 config，agent 在函数内用 config.USE_X 读取
-    config.USE_LOCAL_ANALYSIS = exp_cfg.get("use_local_analysis", True)
-    config.USE_WEB_SEARCH = exp_cfg.get("use_web_search", True)
-    config.USE_HYBRID = exp_cfg.get("use_hybrid_retrieval", True)
-    config.USE_DEEP_RESEARCH = exp_cfg.get("use_deep_research", True)
-    config.USE_GAP_ANALYSIS = exp_cfg.get("use_gap_analysis", True)
-
-
     start = time.time()
 
     from main import main as main_workflow

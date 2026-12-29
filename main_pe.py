@@ -29,7 +29,7 @@ from plan_execute.pe_workflow import build_plan_execute_workflow, visualize_pe_w
 
 async def main(user_query: str):
     """运行 Plan-Execute 模式"""
-    os.makedirs(config.OUTPUT_DIR, exist_ok=True)
+    os.makedirs(config.setting("OUTPUT_DIR"), exist_ok=True)
 
     print("=" * 60)
     print("🏙️  多智能体城市规划系统 — Plan-Execute 模式")

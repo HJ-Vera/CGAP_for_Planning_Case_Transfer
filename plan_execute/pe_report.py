@@ -1,3 +1,4 @@
+import config
 """
 Plan-Execute 模式的报告生成器
 """
@@ -173,8 +174,8 @@ def generate_report(state: PlanExecuteState) -> PlanExecuteState:
               f"（主报告 {len(main_report)} + 附录 {len(appendix)}）")
 
         # 保存
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
-        report_path = os.path.join(OUTPUT_DIR, f"pe_report_{int(time.time())}.md")
+        os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+        report_path = os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), f"pe_report_{int(time.time())}.md")
         write_text_atomic(report_path, final_report)
         print(f"  💾 报告已保存: {report_path}")
 

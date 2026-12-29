@@ -14,6 +14,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+import config
 from config import OUTPUT_DIR
 
 
@@ -26,7 +27,7 @@ class CheckpointManager:
     def __init__(self, run_id: str = None):
         self._lock = RLock()
         self.run_id = run_id or f"run_{time.time_ns()}_{uuid.uuid4().hex[:8]}"
-        self.run_dir = os.path.join(CHECKPOINT_DIR, self.run_id)
+        self.run_dir = os.path.join(config.setting("CHECKPOINT_DIR", CHECKPOINT_DIR), self.run_id)
         os.makedirs(self.run_dir, exist_ok=True)
         print(f"📁 Checkpoint 目录: {self.run_dir}")
 

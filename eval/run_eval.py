@@ -70,7 +70,7 @@ def load_case_content(exp_name: str, query: str, query_index: int, *, allow_lega
     if meta.get("report_file"):
         # 新运行只读交付记录指定的正文，避免旧 query_*.md 优先命中。
         report_path = (run_dir / meta["report_file"]).resolve()
-        if report_path.parent != run_dir.resolve():
+        if not report_path.is_relative_to(run_dir.resolve()):
             return None
     elif query_files:
         report_path = query_files[0]

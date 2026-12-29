@@ -33,7 +33,7 @@ def test_every_flag_is_read_by_some_agent_via_config():
 
     src = "\n".join(s for _, s in _agent_sources())
     for name in (n for n in dir(config) if n.startswith("USE_")):
-        assert re.search(rf"\bconfig\.{name}\b", src), f"{name} 没有任何 agent 通过 config 读取"
+        assert f'config.setting("{name}")' in src, f"{name} 没有任何 agent 通过 config 读取"
 
 
 def test_agents_do_not_depend_on_experiments_package():

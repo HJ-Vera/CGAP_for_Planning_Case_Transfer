@@ -1,3 +1,4 @@
+import config
 """
 Sub Agents — 子任务执行器
 
@@ -72,7 +73,8 @@ def run_coroutine_blocking(coro):
     except RuntimeError:
         return asyncio.run(coro)
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coro).result()
+        from contextvars import copy_context
+        return pool.submit(copy_context().run, asyncio.run, coro).result()
 
 
 # ═══════════════════════════════════════════════════════════
@@ -144,7 +146,7 @@ def _exec_analyze_local_data(state: PlanExecuteState, task: SubTask) -> Dict:
     local_info, _matched_rows = extract_local_data(df, area_column, matched_areas, matched_area)
 
     # 聚类分析
-    result_text = analyze_regional_data(df, matched_area, output_dir=OUTPUT_DIR, matched_areas=matched_areas)
+    result_text = analyze_regional_data(df, matched_area, output_dir=config.setting("OUTPUT_DIR", OUTPUT_DIR), matched_areas=matched_areas)
 
     # 存入 state（key 必须与 scenario_agent 一致，见 state.LocalContext）
     state["matched_area"] = matched_area

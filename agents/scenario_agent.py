@@ -136,10 +136,10 @@ async def scenario_deconstruction_agent(state: AgentState) -> AgentState:
 
     # ========== 第五步: 深度分析本地数据 ==========
     md_content = ""
-    if config.USE_LOCAL_ANALYSIS:
+    if config.setting("USE_LOCAL_ANALYSIS"):
         print(f"\n🔬 步骤 5: 深度分析本地数据...")
         from config import OUTPUT_DIR
-        result_text = analyze_regional_data(df, matched_area, output_dir=OUTPUT_DIR, matched_areas=matched_areas)
+        result_text = analyze_regional_data(df, matched_area, output_dir=config.setting("OUTPUT_DIR", OUTPUT_DIR), matched_areas=matched_areas)
         md_content = read_md_file(PLANNING_KNOWLEDGE_MD)
         print(result_text)
     else:
@@ -147,7 +147,7 @@ async def scenario_deconstruction_agent(state: AgentState) -> AgentState:
         result_text = f"（消融实验：跳过本地数据分析。匹配区域: {matched_area}）"
 
     # ========== 第六步: 搜索网络信息 ==========
-    if config.USE_WEB_SEARCH:
+    if config.setting("USE_WEB_SEARCH"):
         print("\n🌐 步骤 6: 搜索网络舆论和相关信息 (Serper API)")
         public_opinion_query = f"{target_city} {original_matched_area} 土地权属 城市规划争议 利益相关方 空间问题"
         opinion_results = await SearchService.search_serper(public_opinion_query, max_results=10)
@@ -293,13 +293,13 @@ async def scenario_deconstruction_agent(state: AgentState) -> AgentState:
     print(f"\n💡 情境总结: {context_summary}")
     import os
     from config import OUTPUT_DIR
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    with open(os.path.join(OUTPUT_DIR, "context_analysis.json"), "w", encoding="utf-8") as f:
+    os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+    with open(os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), "context_analysis.json"), "w", encoding="utf-8") as f:
             f.write(json.dumps(state, indent=2, ensure_ascii=False))
     
     import os
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    with open(os.path.join(OUTPUT_DIR, "context_analysis.md"), "w", encoding="utf-8") as f:
+    os.makedirs(config.setting("OUTPUT_DIR", OUTPUT_DIR), exist_ok=True)
+    with open(os.path.join(config.setting("OUTPUT_DIR", OUTPUT_DIR), "context_analysis.md"), "w", encoding="utf-8") as f:
         f.write(response_text)
 
     return state
