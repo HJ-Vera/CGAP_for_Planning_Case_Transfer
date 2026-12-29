@@ -155,6 +155,7 @@ def run_pairwise_evaluation(
     query_indexes: list[int] | None = None,
     limit: int | None = None,
     allow_legacy: bool = False,
+    problem_ids=None,
 ) -> list[dict]:
     """运行两个实验组的逐对评估"""
 
@@ -204,6 +205,7 @@ def run_pairwise_evaluation(
                 query=query,
                 option_a_content=content_a,
                 option_b_content=content_b,
+                problem_ids=problem_ids,
             )
             elapsed = time.time() - start
 
@@ -218,6 +220,9 @@ def run_pairwise_evaluation(
                 "exp_a": exp_a,
                 "exp_b": exp_b,
                 "scores": result.get("scores", {}),
+                "evaluation_unit": result.get("evaluation_unit"),
+                "report_coverage": result.get("report_coverage", {}),
+                "problem_ids": problem_ids,
                 "judge_records": result.get("judge_records", []),
                 "model_preferences": result.get("model_preferences", {}),
                 "policy_version": result.get("policy_version"),
@@ -286,7 +291,15 @@ def main():
                         help="最多评估几个查询")
     parser.add_argument("--allow-legacy-reports", action="store_true",
                         help="显式导入旧版成功记录（无正文指纹，需人工核对）")
+    parser.add_argument("--problems-file", help="新版报告量表的问题清单 JSON 数组；应对单一查询指定")
     args = parser.parse_args()
+    problem_ids = None
+    if args.problems_file:
+        if args.query_index is None:
+            parser.error("问题清单必须绑定 --query-index")
+        problem_ids = json.loads(Path(args.problems_file).read_text(encoding="utf-8"))
+        if not isinstance(problem_ids, list) or not all(isinstance(x, str) and x.strip() for x in problem_ids):
+            parser.error("问题清单必须是非空字符串数组")
 
     if args.query_index is not None and args.limit is not None:
         parser.error("--query-index 和 --limit 不能同时使用")
@@ -301,6 +314,7 @@ def main():
         query_indexes=query_indexes,
         limit=args.limit,
         allow_legacy=args.allow_legacy_reports,
+        problem_ids=problem_ids,
     )
 
 

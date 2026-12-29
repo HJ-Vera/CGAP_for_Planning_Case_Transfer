@@ -63,6 +63,7 @@ class PairwiseParser(BaseParser):
             "low_confidence_flags": data.get("low_confidence_flags", []),
             "d8_note": data.get("d8_note"),
             "errors": errors,
+            "case_scores": data.get("case_scores", {}),
         }
 
     def extract_scores_for_skill(self, parsed: dict, dim_keys: list[str]) -> dict:

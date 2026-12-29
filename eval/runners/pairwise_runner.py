@@ -14,6 +14,7 @@ from jinja2 import Environment, FileSystemLoader
 from ..judges._base_judge import BaseJudge
 from ..parser.pairwise_parser import PairwiseParser
 from ..policies.aggregation_policy import aggregate
+from ..policies.report_rubric import aggregate_cases, VERSION
 from ..policies.content_verification import ContentVerifier
 from ..policies.veto_policy import check_d8_no_override_d5
 
@@ -68,6 +69,15 @@ class PairwiseRunner:
             "dimensions": skill_config["dimensions"],
         }
         prompt = self._render_prompt(skill_name, context)
+        if self.problem_ids:
+            prompt += "\n本次对象是完整的多案例报告。问题清单：" + json.dumps(self.problem_ids, ensure_ascii=False)
+            if skill_name == "objective":
+                prompt += ('\n额外输出 case_scores 对象，A/B 各为案例数组。每条包含 problem_id、case_id、evidence，'
+                           '以及 scores 对象（D1、D2、D3、D4 的 1–5 整数）。逐例取证，同一问题内等权，问题间等权。'
+                           '不覆盖的问题不得虚构案例。原有四维 scores 与 reasoning_chain 仍需提供。')
+            else:
+                prompt += '\nD5–D8 必须评价整份本地化方案，并指明案例前提、本地限制和建议措施。'
+
 
         keys = [d["key"] for d in skill_config["dimensions"]]
         for attempt in range(3):
@@ -75,6 +85,12 @@ class PairwiseRunner:
             try:
                 parsed = self.parser.parse(raw_output, dimensions=keys)
                 errors = list(parsed["errors"])
+                if self.problem_ids and skill_name == "objective":
+                    for side in ("A", "B"):
+                        coverage = aggregate_cases(parsed["case_scores"].get(side, []), self.problem_ids)
+                        self.report_coverage[side] = coverage
+                        if coverage["scores"] is None:
+                            errors.append(f"{side} 未覆盖问题：{coverage['missing_problems']}")
                 if parsed["query_id"] != query_id:
                     errors.append("query_id 不符")
                 for side in ("A", "B"):
@@ -90,11 +106,15 @@ class PairwiseRunner:
                 "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()})
             if not errors:
                 parsed["scores"] = {side: {k: parsed["scores"][side][k] for k in keys} for side in ("A", "B")}
+                if self.problem_ids and skill_name == "objective":
+                    for side in ("A", "B"):
+                        parsed["scores"][side] = {dim["key"]: self.report_coverage[side]["scores"][dim["id"]]
+                                                   for dim in skill_config["dimensions"]}
                 return parsed
         raise ValueError("无效评分：" + "; ".join(errors))
 
     def run(self, query_id: str, query: str,
-            option_a_content: str, option_b_content: str) -> dict:
+            option_a_content: str, option_b_content: str, *, problem_ids=None) -> dict:
         """Execute a full pairwise evaluation."""
 
         self._log(f"\n{'═' * 60}")
@@ -106,6 +126,10 @@ class PairwiseRunner:
 
         if not option_a_content.strip() or not option_b_content.strip():
             raise ValueError("两侧报告正文不能为空")
+        if problem_ids is not None and (not problem_ids or len(set(problem_ids)) != len(problem_ids)):
+            raise ValueError("问题清单必须非空且唯一")
+        self.problem_ids = problem_ids
+        self.report_coverage = {}
         self.judge_records = []
         t0 = time.time()
 
@@ -203,6 +227,9 @@ class PairwiseRunner:
             "query_id": query_id,
             "judge_records": self.judge_records,
             "model_preferences": {"objective": obj_result.get("overall_preference"), "subjective": subj_result.get("overall_preference")},
+            "evaluation_unit": VERSION if self.problem_ids else "report-legacy-v1",
+            "report_coverage": self.report_coverage,
+            "problem_ids": self.problem_ids,
             "policy_version": "priority-v1",
             "rubric_version": hashlib.sha256("".join(p.read_text(encoding="utf-8") for p in sorted(self.SKILLS_DIR.rglob("*")) if p.is_file()).encode()).hexdigest(),
             "veto_triggered": agg.veto_triggered,
