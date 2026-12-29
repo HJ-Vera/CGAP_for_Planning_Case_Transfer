@@ -50,6 +50,7 @@ class PointwiseRunner:
 
         Returns a dict with combined scores from both skills.
         """
+        raise NotImplementedError("单报告评分模板尚未定义，使用双报告比较入口")
         obj_result = self._run_skill("objective", query_id, query, option_content)
         subj_result = self._run_skill("subjective", query_id, query, option_content)
 

@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+import hashlib
 import yaml
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ class PairwiseRunner:
         self.judge = judge
         self.parser = PairwiseParser()
         self.verbose = verbose
+        self.judge_records = []
         self._jinja_env = Environment(
             loader=FileSystemLoader(str(self.SKILLS_DIR)),
             autoescape=False,
@@ -67,33 +69,29 @@ class PairwiseRunner:
         }
         prompt = self._render_prompt(skill_name, context)
 
-        self._log(f"  🤖 调用 Judge: {self.judge.model} ...")
-        t0 = time.time()
-        raw_output = self.judge.evaluate(prompt, response_schema={"type": "json_object"})
-        elapsed = time.time() - t0
-        self._log(f"     API 耗时: {elapsed:.0f}s, 输出长度: {len(raw_output)} chars")
-
-        try:
-            parsed = self.parser.parse(raw_output)
-            scores_a = parsed.get("scores", {}).get("A", {})
-            scores_b = parsed.get("scores", {}).get("B", {})
-            self._log(f"  ✅ 解析成功")
-            self._log(f"     A 分数: {json.dumps(scores_a, ensure_ascii=False)}")
-            self._log(f"     B 分数: {json.dumps(scores_b, ensure_ascii=False)}")
-            self._log(f"     overall_preference: {parsed.get('overall_preference', 'N/A')}")
-            flags = parsed.get("hong_kong_specific_flags", [])
-            if flags:
-                self._log(f"     HK flags: {len(flags)} 条")
-            return parsed
-        except Exception:
-            dump_path = os.path.join(
-                os.environ.get("TEMP", "/tmp"),
-                f"eval_debug_{skill_name}_{query_id}.txt"
-            )
-            with open(dump_path, "w", encoding="utf-8") as f:
-                f.write(f"=== PROMPT (len={len(prompt)}) ===\n{prompt}\n\n=== OUTPUT (len={len(raw_output)}) ===\n{raw_output}")
-            self._log(f"  ❌ 解析失败! 完整 dump: {dump_path}")
-            raise
+        keys = [d["key"] for d in skill_config["dimensions"]]
+        for attempt in range(3):
+            raw_output = self.judge.evaluate(prompt, response_schema={"type": "json_object"})
+            try:
+                parsed = self.parser.parse(raw_output, dimensions=keys)
+                errors = list(parsed["errors"])
+                if parsed["query_id"] != query_id:
+                    errors.append("query_id 不符")
+                for side in ("A", "B"):
+                    for dim in skill_config["dimensions"]:
+                        reason = parsed.get("reasoning_chain", {}).get(side, {}).get(dim["id"], {})
+                        if not isinstance(reason, dict) or not reason.get("score_rationale") or not any(
+                            value for key, value in reason.items() if key != "score_rationale"):
+                            errors.append(f"{side}.{dim['id']} 缺少评分依据")
+            except (ValueError, TypeError, AttributeError) as exc:
+                errors = [str(exc)]
+            self.judge_records.append({"skill": skill_name, "attempt": attempt + 1,
+                "raw_output": raw_output, "errors": errors,
+                "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()})
+            if not errors:
+                parsed["scores"] = {side: {k: parsed["scores"][side][k] for k in keys} for side in ("A", "B")}
+                return parsed
+        raise ValueError("无效评分：" + "; ".join(errors))
 
     def run(self, query_id: str, query: str,
             option_a_content: str, option_b_content: str) -> dict:
@@ -106,6 +104,9 @@ class PairwiseRunner:
         self._log(f"   Option B 长度: {len(option_b_content)} chars")
         self._log(f"{'═' * 60}")
 
+        if not option_a_content.strip() or not option_b_content.strip():
+            raise ValueError("两侧报告正文不能为空")
+        self.judge_records = []
         t0 = time.time()
 
         obj_result = self._run_skill(
@@ -200,6 +201,12 @@ class PairwiseRunner:
 
         return {
             "query_id": query_id,
+            "judge_records": self.judge_records,
+            "model_preferences": {"objective": obj_result.get("overall_preference"), "subjective": subj_result.get("overall_preference")},
+            "policy_version": "priority-v1",
+            "rubric_version": hashlib.sha256("".join(p.read_text(encoding="utf-8") for p in sorted(self.SKILLS_DIR.rglob("*")) if p.is_file()).encode()).hexdigest(),
+            "veto_triggered": agg.veto_triggered,
+            "veto_reason": agg.veto_reason,
             "scores": {
                 "A": {**all_scores_a, "total": total_a},
                 "B": {**all_scores_b, "total": total_b},

@@ -218,6 +218,12 @@ def run_pairwise_evaluation(
                 "exp_a": exp_a,
                 "exp_b": exp_b,
                 "scores": result.get("scores", {}),
+                "judge_records": result.get("judge_records", []),
+                "model_preferences": result.get("model_preferences", {}),
+                "policy_version": result.get("policy_version"),
+                "rubric_version": result.get("rubric_version"),
+                "veto_triggered": result.get("veto_triggered", False),
+                "veto_reason": result.get("veto_reason", ""),
                 "reasoning_chain": result.get("reasoning_chain", {}),
                 "overall_preference": result.get("overall_preference", "N/A"),
                 "reasoning": result.get("reasoning", {}),
@@ -239,13 +245,13 @@ def run_pairwise_evaluation(
             total_a = result.get("scores", {}).get("A", {}).get("total", "?")
             total_b = result.get("scores", {}).get("B", {}).get("total", "?")
             d8_note = result.get("d8_note")
-            veto_tag = "🚫VETO" if d8_note and pref != "tie" else ""
+            veto_tag = "🚫VETO" if result.get("veto_triggered") else ""
             print(f"  ✅ 偏好={pref} {veto_tag} | A总分={total_a} B总分={total_b} | {elapsed:.0f}s")
             if d8_note:
                 print(f"     d8_note: {d8_note}")
 
         except Exception as e:
-            write_text_atomic(output_dir / f"{query_id}.rejected.json", json.dumps({"query_id": query_id, "pair_id": pair["pair_id"], "status": "invalid", "reason": str(e)}, ensure_ascii=False))
+            write_text_atomic(output_dir / f"{query_id}.rejected.json", json.dumps({"query_id": query_id, "pair_id": pair["pair_id"], "status": "invalid", "reason": str(e), "judge_records": runner.judge_records}, ensure_ascii=False))
             elapsed = time.time() - start
             print(f"  ❌ 评估失败 ({elapsed:.0f}s): {e}")
             import traceback

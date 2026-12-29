@@ -38,7 +38,7 @@ class BaseParser:
         for dim in dims:
             if dim not in scores:
                 errors.append(f"Missing dimension: {dim}")
-            elif not isinstance(scores[dim], int):
+            elif type(scores[dim]) is not int:
                 errors.append(f"Non-integer score for {dim}: {scores[dim]}")
             elif scores[dim] < min_val or scores[dim] > max_val:
                 errors.append(f"Score out of range [{min_val},{max_val}] for {dim}: {scores[dim]}")

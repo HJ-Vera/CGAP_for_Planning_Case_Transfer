@@ -7,9 +7,9 @@ from .base_parser import BaseParser
 class PairwiseParser(BaseParser):
     """Parses the JSON output from a pairwise skill evaluation into structured data."""
 
-    SCORE_DIMENSIONS = ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]
+    SCORE_DIMENSIONS = ["D1_precision", "D2_scenario", "D3_source", "D4_timeliness", "D5_regulatory", "D6_local", "D7_transfer", "D8_inspiration"]
 
-    def parse(self, raw_output: str) -> dict:
+    def parse(self, raw_output: str, dimensions=None) -> dict:
         """Parse raw LLM output into a structured pairwise evaluation result.
 
         Returns a dict with:
@@ -23,6 +23,9 @@ class PairwiseParser(BaseParser):
             - errors: list of validation error messages
         """
         data = self.extract_json(raw_output)
+        if not isinstance(data, dict):
+            raise ValueError("评分必须是 JSON 对象")
+        dimensions = dimensions or self.SCORE_DIMENSIONS
         errors = []
 
         required_fields = ["query_id", "scores", "reasoning_chain", "overall_preference"]
@@ -31,10 +34,19 @@ class PairwiseParser(BaseParser):
                 errors.append(f"Missing required field: {field}")
 
         scores = data.get("scores", {})
+        if not isinstance(scores, dict):
+            raise ValueError("scores 必须是对象")
         for option in ["A", "B"]:
-            if option in scores:
-                dim_errors = self.validate_score_range(scores[option], self.SCORE_DIMENSIONS)
-                errors.extend([f"Option {option}: {e}" for e in dim_errors])
+            values = scores.get(option)
+            if not isinstance(values, dict):
+                errors.append(f"Missing scores: {option}")
+                continue
+            errors.extend(f"{option}: {e}" for e in self.validate_score_range(values, dimensions))
+            unexpected = set(values) - set(dimensions) - {"total"}
+            if unexpected:
+                errors.append(f"Unexpected dimensions: {sorted(unexpected)}")
+            if not errors and "total" in values and values["total"] != sum(values[k] for k in dimensions):
+                errors.append(f"{option}: total 不等于分项之和")
 
         overall = data.get("overall_preference", "")
         if overall not in ("A", "B", "tie"):
