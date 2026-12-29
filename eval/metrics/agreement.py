@@ -11,60 +11,55 @@ import pandas as pd
 from scipy import stats
 
 
-def compute_diffs(
-    human_df: pd.DataFrame,
-    llm_df: pd.DataFrame | None = None,
-    human_score_col: str = "human_score",
-    llm_score_col: str = "llm_score",
-) -> pd.DataFrame:
-    """Compute pairwise differences between workflow and baseline for both human and LLM scores.
-
-    Args:
-        human_df: DataFrame with columns [case, group, dimension, human_score]
-        llm_df: Optional DataFrame with columns [case, group, dimension, llm_score].
-                If None, llm_score_col must exist in human_df.
-
-    Returns:
-        DataFrame with columns [group, dimension, case_b, llm_diff, human_diff]
-    """
+def compute_diffs(human_df, llm_df=None, human_score_col="human_score", llm_score_col="llm_score",
+                  target_method="workflow", control_method="baseline"):
+    keys = ["case", "group", "dimension"]
     if llm_df is None:
-        if llm_score_col not in human_df.columns:
-            raise ValueError(f"Column '{llm_score_col}' not found in dataframe")
-        df = human_df.copy()
-    else:
-        df = human_df.merge(
-            llm_df, on=["case", "group", "dimension"], how="inner"
-        )
-        if "human_score" not in df.columns:
-            df.rename(columns={human_score_col + "_x": "human_score"}, inplace=True)
-
-    diff_list = []
-    for group_name, group_df in df.groupby("group"):
-        cases = group_df["case"].unique()
-        if len(cases) != 2:
-            raise ValueError(f"Group '{group_name}' has {len(cases)} cases (expected 2)")
-        if "workflow" not in cases:
-            raise ValueError(f"Group '{group_name}' missing 'workflow' case")
-
-        case_a = "workflow"
-        case_b = [c for c in cases if c != "workflow"][0]
-
-        df_a = group_df[group_df["case"] == case_a].set_index("dimension")
-        df_b = group_df[group_df["case"] == case_b].set_index("dimension")
-
-        if len(df_a) != 8 or len(df_b) != 8:
-            raise ValueError(f"Group '{group_name}' missing dimensions (found {len(df_a)} and {len(df_b)}, expected 8)")
-
-        for dim in df_a.index:
-            diff_list.append({
-                "group": group_name,
-                "dimension": dim,
-                "case_b": case_b,
-                "llm_diff": df_a.loc[dim, llm_score_col] - df_b.loc[dim, llm_score_col],
-                "human_diff": df_a.loc[dim, human_score_col] - df_b.loc[dim, human_score_col],
-            })
-
-    return pd.DataFrame(diff_list)
+        llm_df = human_df[keys + [llm_score_col]].copy()
+    for name, frame, score in (("human", human_df, human_score_col), ("llm", llm_df, llm_score_col)):
+        if not set(keys + [score]).issubset(frame):
+            raise ValueError(f"{name} 缺少身份或分数字段")
+        if frame.duplicated(keys).any():
+            raise ValueError(f"{name} 存在重复评分；请选择一个评分批次")
+        if frame[keys].isna().any().any():
+            raise ValueError(f"{name} 存在空身份")
+        numeric = pd.to_numeric(frame[score], errors="coerce")
+        if numeric.isna().any() or not numeric.between(1, 5).all() or frame[score].map(lambda x: isinstance(x, (bool, np.bool_))).any():
+            raise ValueError(f"{name} 分数无效")
+    for version in ("rubric_version", "batch_id"):
+        if version in human_df or version in llm_df:
+            if version not in human_df or version not in llm_df:
+                raise ValueError(f"人工与模型记录必须明确同一 {version}")
+            a, b = set(human_df[version]), set(llm_df[version])
+            if a != b or (version == "rubric_version" and len(a) != 1):
+                raise ValueError(f"{version} 不一致，不能混算")
+            keys.append(version)
+    h = human_df[keys + [human_score_col]].rename(columns={human_score_col: "human_score"})
+    l = llm_df[keys + [llm_score_col]].rename(columns={llm_score_col: "llm_score"})
+    joined = h.merge(l, on=keys, how="outer", indicator=True, validate="one_to_one")
+    rows, exclusions = [], []
+    dimensions = {f"D{i}" for i in range(1, 9)}
+    for case, frame in joined.groupby("case", sort=True):
+        target = frame[frame["group"] == target_method].set_index("dimension")
+        control = frame[frame["group"] == control_method].set_index("dimension")
+        if (set(frame["group"]) != {target_method, control_method} or
+            set(target.index) != dimensions or set(control.index) != dimensions or
+            not (frame["_merge"] == "both").all()):
+            exclusions.append({"case": case, "reason": "方法、维度或人机身份不完整"})
+            continue
+        for dim in sorted(dimensions):
+            row = {"case": case, "dimension": dim,
+                   "human_diff": float(target.loc[dim, "human_score"]) - float(control.loc[dim, "human_score"]),
+                   "llm_diff": float(target.loc[dim, "llm_score"]) - float(control.loc[dim, "llm_score"])}
+            if "query_id" in llm_df:
+                queries = llm_df.loc[llm_df["case"] == case, "query_id"].unique()
+                if len(queries) != 1:
+                    raise ValueError("同一比较对应多个查询")
+                row["query_id"] = queries[0]
+            rows.append(row)
+    result = pd.DataFrame(rows, columns=["case", "dimension", "human_diff", "llm_diff"] + (["query_id"] if "query_id" in llm_df else []))
+    result.attrs["exclusions"] = exclusions
+    return result
 
 
 def compute_spearman(diff: pd.DataFrame) -> dict:
@@ -76,8 +71,10 @@ def compute_spearman(diff: pd.DataFrame) -> dict:
     Returns:
         dict with keys: rho, p_value, significant
     """
+    if len(diff) < 2 or diff["llm_diff"].nunique() < 2 or diff["human_diff"].nunique() < 2:
+        return {"rho": float("nan"), "p_value": float("nan"), "significant": False}
     rho, p = stats.spearmanr(diff["llm_diff"], diff["human_diff"])
-    return {"rho": rho, "p_value": p, "significant": p < 0.05}
+    return {"rho": float(rho), "p_value": float(p), "significant": bool(p < 0.05)}
 
 
 def compute_agreement(diff: pd.DataFrame) -> dict:
@@ -95,7 +92,7 @@ def compute_agreement(diff: pd.DataFrame) -> dict:
     sign_llm = np.sign(diff["llm_diff"])
     sign_human = np.sign(diff["human_diff"])
     agreement = (sign_llm == sign_human).mean()
-    return {"agreement_rate": agreement, "n_total": len(diff)}
+    return {"agreement_rate": float(agreement), "n_total": len(diff)}
 
 
 def compute_icc(diff: pd.DataFrame) -> dict:
@@ -107,30 +104,24 @@ def compute_icc(diff: pd.DataFrame) -> dict:
     Returns:
         dict with keys: icc, p_value, icc_type
     """
-    import pingouin as pg
-
-    icc_long = diff.reset_index().melt(
-        id_vars="index",
-        value_vars=["llm_diff", "human_diff"],
-        var_name="Rater",
-        value_name="Score",
-    )
-
-    icc_results = pg.intraclass_corr(
-        data=icc_long,
-        targets="index",
-        raters="Rater",
-        ratings="Score",
-    )
-
-    icc_row = icc_results[icc_results["Type"] == "ICC(A,k)"]
-    if not icc_row.empty:
-        return {
-            "icc": icc_row["ICC"].values[0],
-            "p_value": icc_row["pval"].values[0],
-            "icc_type": "ICC(A,k)",
-        }
-    return {"icc": float("nan"), "p_value": float("nan"), "icc_type": "ICC(A,k)"}
+    # 平衡两评委 ANOVA 的绝对一致性、平均测量值公式。
+    # 与 Pingouin reliability.py 中的 icc2k / ICC(A,k) 一致。
+    # https://pingouin-stats.org/_modules/pingouin/reliability.html
+    data = diff[["llm_diff", "human_diff"]].to_numpy(dtype=float)
+    n, k = data.shape
+    if n < 2 or not np.isfinite(data).all():
+        return {"icc": float("nan"), "p_value": float("nan"), "icc_type": "ICC(A,k)"}
+    grand = data.mean()
+    row, column = data.mean(axis=1), data.mean(axis=0)
+    msr = k * np.sum((row - grand) ** 2) / (n - 1)
+    msc = n * np.sum((column - grand) ** 2) / (k - 1)
+    residual = data - row[:, None] - column[None, :] + grand
+    mse = np.sum(residual ** 2) / ((n - 1) * (k - 1))
+    denominator = msr + (msc - mse) / n
+    icc = (msr - mse) / denominator if denominator else float("nan")
+    f = msr / mse if mse > 0 else float("inf") if msr > 0 else float("nan")
+    return {"icc": float(icc), "p_value": float(stats.f.sf(f, n - 1, (n - 1) * (k - 1))),
+            "icc_type": "ICC(A,k)"}
 
 
 def compute_per_dimension(diff: pd.DataFrame) -> pd.DataFrame:
@@ -147,7 +138,8 @@ def compute_per_dimension(diff: pd.DataFrame) -> pd.DataFrame:
         sub = diff[diff["dimension"] == dim]
         if len(sub) < 3:
             continue
-        rho, p = stats.spearmanr(sub["llm_diff"], sub["human_diff"])
+        correlation = compute_spearman(sub)
+        rho, p = correlation["rho"], correlation["p_value"]
         sign_llm = np.sign(sub["llm_diff"])
         sign_human = np.sign(sub["human_diff"])
         agree = (sign_llm == sign_human).mean()

@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .agreement import compute_spearman, compute_agreement, compute_icc, compute_per_dimension
+from .agreement import compute_diffs, compute_spearman, compute_agreement, compute_icc, compute_per_dimension
 from .bootstrap import bootstrap_spearman, bootstrap_agreement, bootstrap_icc
 from .correlation import dimension_correlation_table, plot_scatter, plot_radar_comparison
 
@@ -37,7 +37,10 @@ from .correlation import dimension_correlation_table, plot_scatter, plot_radar_c
 class MetricsPipeline:
     """端到端评估指标管线"""
 
-    def __init__(self, output_dir: str | None = None):
+    def __init__(self, output_dir: str | None = None, *, target_method="workflow", control_method="baseline", n_boot=1000, seed=42):
+        self.target_method, self.control_method = target_method, control_method
+        self.n_boot, self.seed = n_boot, seed
+        self.exclusions = []
         self.human_df: pd.DataFrame | None = None
         self.llm_df: pd.DataFrame | None = None
         self.diff: pd.DataFrame | None = None
@@ -49,72 +52,60 @@ class MetricsPipeline:
     def load_human(self, excel_path: str) -> pd.DataFrame:
         """加载人类打分 Excel，格式: case | group | dimension | human_score"""
         self.human_df = pd.read_excel(excel_path)
+        if "pair_id" in self.human_df:
+            self.human_df["case"] = self.human_df["pair_id"]
+        if "method" in self.human_df:
+            self.human_df["group"] = self.human_df["method"]
 
         required = {"case", "group", "dimension", "human_score"}
         missing = required - set(self.human_df.columns)
         if missing:
             raise ValueError(f"Excel 缺少列: {missing}")
 
-        # 确保 group 列的值规整为 workflow / baseline
-        group_map = {}
-        for g in self.human_df["group"].unique():
-            gl = str(g).lower()
-            if "workflow" in gl:
-                group_map[g] = "workflow"
-            elif "baseline" in gl or "base" in gl:
-                group_map[g] = "baseline"
-        if group_map:
-            self.human_df["group"] = self.human_df["group"].map(group_map).fillna(self.human_df["group"])
-
         print(f"✅ 加载人类数据: {len(self.human_df)} 行, "
               f"{self.human_df['case'].nunique()} 个 case, "
               f"{self.human_df['dimension'].nunique()} 个维度")
         return self.human_df
 
-    def load_llm(self, eval_dir: str) -> pd.DataFrame:
-        """从 eval_output 目录加载 LLM 打分结果，提取为 llm_score 列
-        
-        评估 JSON 的 scores 结构:
-            {"A": {"D1_precision": 5, ...}, "B": {"D2_scenario": 3, ...}}
-        
-        A = workflow 组, B = baseline 组（假设 A=workflow, B=baseline）
-        展开为: case | group | dimension | llm_score
-        """
+    def load_llm(self, eval_dir, *, legacy_methods=None):
         eval_path = Path(eval_dir)
         if not eval_path.exists():
-            raise FileNotFoundError(f"评估目录不存在: {eval_dir}")
-
+            raise FileNotFoundError(eval_dir)
         rows = []
-        for json_file in sorted(eval_path.glob("*.json")):
-            with open(json_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-
-            query_id = data.get("query_id", json_file.stem[:4])
-            scores = data.get("scores", {})
-
-            # D1-D8 的 key 映射
-            dim_keys = {
-                "D1": "D1_precision", "D2": "D2_scenario",
-                "D3": "D3_source", "D4": "D4_timeliness",
-                "D5": "D5_regulatory", "D6": "D6_local",
-                "D7": "D7_transfer", "D8": "D8_inspiration",
-            }
-
-            for group_name, option_key in [("workflow", "A"), ("baseline", "B")]:
-                opt_scores = scores.get(option_key, {})
-                for dim_id, key in dim_keys.items():
-                    score = opt_scores.get(key)
-                    if score is not None:
-                        rows.append({
-                            "case": query_id,
-                            "group": group_name,
-                            "dimension": dim_id,
-                            "llm_score": score,
-                        })
-
-        self.llm_df = pd.DataFrame(rows)
-        print(f"✅ 加载 LLM 数据: {len(self.llm_df)} 行, "
-              f"{self.llm_df['case'].nunique()} 个 case")
+        dim_keys = ["D1_precision", "D2_scenario", "D3_source", "D4_timeliness",
+                    "D5_regulatory", "D6_local", "D7_transfer", "D8_inspiration"]
+        for file in sorted(eval_path.rglob("*.json")):
+            try:
+                data = json.loads(file.read_text(encoding="utf-8-sig"))
+                if not isinstance(data, dict):
+                    raise ValueError("记录不是对象")
+                if "scores" not in data:
+                    continue
+                options = data.get("comparison", {}).get("options", {})
+                if options:
+                    methods = [options[side]["method"] for side in ("A", "B")]
+                elif legacy_methods:
+                    methods = legacy_methods
+                else:
+                    raise ValueError("缺少两侧方法身份，旧记录需提供 legacy_methods")
+                case = data.get("pair_id") or data["query_id"]
+                if len(set(methods)) != 2:
+                    raise ValueError("两侧必须是不同方法")
+                pending = []
+                for method, side in zip(methods, ("A", "B")):
+                    scores = data["scores"][side]
+                    for i, key in enumerate(dim_keys, 1):
+                        score = scores[key]
+                        if type(score) not in (int, float) or not np.isfinite(score) or not 1 <= score <= 5:
+                            raise ValueError(f"{side}.{key} 分数无效")
+                        pending.append({"case": case, "query_id": data["query_id"], "group": method,
+                            "dimension": f"D{i}", "llm_score": score,
+                            "rubric_version": str(data.get("evaluation_unit", "legacy")) + ":" + str(data.get("rubric_version", "legacy")),
+                            "batch_id": data.get("batch_id", "legacy")})
+                rows.extend(pending)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self.exclusions.append({"file": str(file), "reason": str(error)})
+        self.llm_df = pd.DataFrame(rows, columns=["case", "query_id", "group", "dimension", "llm_score", "rubric_version", "batch_id"])
         return self.llm_df
 
     # ── 合并 & 计算 diff ─────────────────────────────────────
@@ -124,83 +115,10 @@ class MetricsPipeline:
         if self.human_df is None or self.llm_df is None:
             raise ValueError("请先调用 load_human() 和 load_llm()")
 
-        # 对齐 case 名称
-        self._align_case_names()
-
-        # 合并
-        merged = self.human_df.merge(
-            self.llm_df, on=["case", "group", "dimension"], how="inner"
-        )
-        print(f"📊 合并后: {len(merged)} 行 (人类 {len(self.human_df)}, LLM {len(self.llm_df)})")
-
-        if merged.empty:
-            print("⚠ 合并后为空，请检查 case/group/dimension 的对齐情况")
-            print("人类 cases:", sorted(self.human_df["case"].unique()))
-            print("LLM cases:", sorted(self.llm_df["case"].unique()))
-            return pd.DataFrame()
-
-        # 计算 diff: workflow - baseline
-        diff_list = []
-        for group_name, group_df in merged.groupby("group"):
-            cases = group_df["case"].unique()
-            if len(cases) != 2:
-                raise ValueError(f"group '{group_name}' 有 {len(cases)} 个 case (需要 2)")
-
-            # 找 workflow 和 baseline
-            wf_cases = [c for c in cases if c in merged[merged["group"] == group_name]["case"].unique()]
-            # 实际上 merged 已按 group 分组，这里 group_name 已经是 workflow/baseline 这类名
-            # 不对，这里 group 列的值是 workflow/baseline，不是 case
-            pass
-
-        # 正确逻辑：按每个原始 case（如 Q001）分组，计算该 case 的 workflow vs baseline diff
-        diff_rows = []
-        for case_name, case_df in merged.groupby("case"):
-            wf = case_df[case_df["group"] == "workflow"].set_index("dimension")
-            bl = case_df[case_df["group"] == "baseline"].set_index("dimension")
-
-            if len(wf) != 8 or len(bl) != 8:
-                print(f"  ⚠ {case_name}: workflow={len(wf)}维, baseline={len(bl)}维 → 跳过")
-                continue
-
-            case_b_name = "baseline"  # 对照组始终是 baseline
-            for dim in wf.index:
-                diff_rows.append({
-                    "case": case_name,
-                    "dimension": dim,
-                    "llm_diff": wf.loc[dim, "llm_score"] - bl.loc[dim, "llm_score"],
-                    "human_diff": wf.loc[dim, "human_score"] - bl.loc[dim, "human_score"],
-                })
-
-        self.diff = pd.DataFrame(diff_rows)
-
-        if self.diff.empty:
-            print("⚠ 差异数据为空")
-        else:
-            print(f"📊 差异数据: {len(self.diff)} 行 ({self.diff['case'].nunique()} 个 case)")
+        self.diff = compute_diffs(self.human_df, self.llm_df,
+            target_method=self.target_method, control_method=self.control_method)
+        self.exclusions.extend(self.diff.attrs.get("exclusions", []))
         return self.diff
-
-    def _align_case_names(self):
-        """尝试对齐人类和 LLM 数据的 case 名称"""
-        if self.human_df is None or self.llm_df is None:
-            return
-
-        human_cases = set(self.human_df["case"].unique())
-        llm_cases = set(self.llm_df["case"].unique())
-
-        common = human_cases & llm_cases
-        if common:
-            return  # 已有交集，无需对齐
-
-        human_only = human_cases - llm_cases
-        llm_only = llm_cases - human_cases
-
-        if human_only and llm_only:
-            print(f"  🔄 尝试对齐 case 名: human={human_only}, llm={llm_only}")
-            # 如果双方数量一致，尝试按字母序一一对应
-            if len(human_only) == len(llm_only):
-                mapping = dict(zip(sorted(llm_only), sorted(human_only)))
-                self.llm_df["case"] = self.llm_df["case"].map(mapping).fillna(self.llm_df["case"])
-                print(f"  对齐映射: {mapping}")
 
     # ── 运行全流程 ──────────────────────────────────────────
 
@@ -233,16 +151,23 @@ class MetricsPipeline:
             print(f"  {row['dimension']}: rho={row['spearman_rho']:.3f} (p={row['spearman_p']:.4f}), 一致率={row['agreement_rate']:.2%}")
 
         # 5. Bootstrap CI
-        bs_spr = bootstrap_spearman(diff)
+        bs_spr = bootstrap_spearman(diff, self.n_boot, self.seed)
         print(f"\nSpearman Bootstrap: {bs_spr['mean']:.3f} [95% CI: {bs_spr['ci_lower']:.3f}, {bs_spr['ci_upper']:.3f}]")
 
-        bs_agr = bootstrap_agreement(diff)
+        bs_agr = bootstrap_agreement(diff, self.n_boot, self.seed)
         print(f"Agreement Bootstrap: {bs_agr['mean']:.2%} [95% CI: {bs_agr['ci_lower']:.2%}, {bs_agr['ci_upper']:.2%}]")
 
-        bs_icc = bootstrap_icc(diff)
+        bs_icc = bootstrap_icc(diff, self.n_boot, self.seed)
         print(f"ICC Bootstrap: {bs_icc['mean']:.3f} [95% CI: {bs_icc['ci_lower']:.3f}, {bs_icc['ci_upper']:.3f}]")
 
         self.results = {
+            "included": diff[["case", "dimension"]].to_dict("records"),
+            "exclusions": self.exclusions,
+            "n_comparisons": int(diff["case"].nunique()),
+            "n_differences": len(diff),
+            "direction": f"{self.target_method} - {self.control_method}",
+            "ties": "双方平局计为一致",
+            "n_boot": self.n_boot, "seed": self.seed,
             "spearman": spr,
             "agreement": agr,
             "icc": icc,
@@ -311,11 +236,17 @@ if __name__ == "__main__":
     parser.add_argument("--human", type=str, required=True, help="人类打分 Excel 路径")
     parser.add_argument("--eval-dir", type=str, required=True, help="LLM 评估结果目录")
     parser.add_argument("--output-dir", type=str, default="eval/eval_output/metrics", help="输出目录")
+    parser.add_argument("--target-method", default="workflow", help="分差中的目标方法名")
+    parser.add_argument("--control-method", default="baseline", help="分差中的对照方法名")
+    parser.add_argument("--n-boot", type=int, default=1000, help="重采样次数，记录于结果")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--allow-legacy", action="store_true", help="明确按 A=目标、B=对照导入无方法身份的旧数据")
     args = parser.parse_args()
 
-    pipe = MetricsPipeline(output_dir=args.output_dir)
+    pipe = MetricsPipeline(output_dir=args.output_dir, target_method=args.target_method,
+                           control_method=args.control_method, n_boot=args.n_boot, seed=args.seed)
     pipe.load_human(args.human)
-    pipe.load_llm(args.eval_dir)
+    pipe.load_llm(args.eval_dir, legacy_methods=(args.target_method, args.control_method) if args.allow_legacy else None)
     pipe.run()
     print("\n" + pipe.report())
     pipe.save_results()
