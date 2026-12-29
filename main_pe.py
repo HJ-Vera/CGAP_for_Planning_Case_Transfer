@@ -87,6 +87,8 @@ async def main(user_query: str):
 
         return result
 
+    except InterruptedError:
+        raise
     except Exception as e:
         print(f"\n❌ 系统错误: {e}")
         traceback.print_exc()

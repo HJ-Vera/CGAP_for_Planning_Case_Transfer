@@ -9,6 +9,8 @@ import time
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from llm import get_llm
+from services.llm_service import extract_content
+from report_delivery import require_report, write_text_atomic
 from config import OUTPUT_DIR, PLANNING_KNOWLEDGE_MD
 from prompts import load_prompt
 from tools.data_loader import read_md_file
@@ -17,6 +19,8 @@ from plan_execute.pe_state import PlanExecuteState
 
 def generate_report(state: PlanExecuteState) -> PlanExecuteState:
     """根据所有子任务结果生成最终报告，并在附录中附上每个案例的完整分析"""
+    state["final_report"] = ""
+    state["is_complete"] = False
     print("\n" + "=" * 60)
     print("📄 生成最终报告")
     print("=" * 60)
@@ -109,7 +113,7 @@ def generate_report(state: PlanExecuteState) -> PlanExecuteState:
             HumanMessage(content=prompt),
         ])
 
-        main_report = response.content
+        main_report = require_report(extract_content(response) if response else None)
         print(f"  ✅ 主报告生成完成: {len(main_report)} 字符")
 
         # ── 拼接附录 ──
@@ -164,7 +168,6 @@ def generate_report(state: PlanExecuteState) -> PlanExecuteState:
         # ── 合并最终报告 ──
         final_report = main_report + appendix
         state["final_report"] = final_report
-        state["is_complete"] = True
 
         print(f"  ✅ 最终报告总长度: {len(final_report)} 字符"
               f"（主报告 {len(main_report)} + 附录 {len(appendix)}）")
@@ -172,13 +175,13 @@ def generate_report(state: PlanExecuteState) -> PlanExecuteState:
         # 保存
         os.makedirs(OUTPUT_DIR, exist_ok=True)
         report_path = os.path.join(OUTPUT_DIR, f"pe_report_{int(time.time())}.md")
-        with open(report_path, "w", encoding="utf-8") as f:
-            f.write(final_report)
+        write_text_atomic(report_path, final_report)
         print(f"  💾 报告已保存: {report_path}")
 
     except Exception as e:
         print(f"  ⚠️ 报告生成失败: {e}")
-        state["final_report"] = f"# 报告生成失败\n\n错误: {str(e)}"
-        state["is_complete"] = True
+        state["final_report"] = ""
+        raise
 
+    state["is_complete"] = True
     return state

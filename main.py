@@ -194,6 +194,8 @@ async def main(user_query: str, resume_run_id: str = None):
 
             return result
 
+        except InterruptedError:
+            raise
         except Exception as e:
             print(f"\n❌ 系统错误: {e}")
             print(f"💡 可以用以下命令从断点恢复:")
@@ -282,6 +284,8 @@ async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
 
         return state
 
+    except InterruptedError:
+        raise
     except Exception as e:
         print(f"\n❌ 恢复执行失败: {e}")
         print(f"💡 再次恢复: python main.py --resume {ckpt.run_id}")

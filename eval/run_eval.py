@@ -27,13 +27,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES
+from report_delivery import report_fingerprint
 
 # 实验输出目录：与 experiments/runner.py 的写方共用同一个常量
 EXPERIMENTS_DIR = Path(RESULTS_DIR).resolve()
 EVAL_OUTPUT_DIR = Path(__file__).resolve().parent / "eval_output"
 
 
-def load_case_content(exp_name: str, query: str, query_index: int) -> str | None:
+def load_case_content(exp_name: str, query: str, query_index: int, *, allow_legacy: bool = False) -> str | None:
     """加载某个实验组的最终报告（仅最终报告，不含分阶段中间产物）
 
     文件命名规则（按优先级）:
@@ -47,9 +48,31 @@ def load_case_content(exp_name: str, query: str, query_index: int) -> str | None
         print(f"  ⚠ 目录不存在: {run_dir}")
         return None
 
+    meta_path = run_dir / "meta.json"
+    if not meta_path.exists():
+        print(f"  ⚠ 缺少运行状态记录: {run_dir}")
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(meta, dict) or meta.get("status") != "success":
+        print(f"  ⚠ 本次运行未成功，跳过: {run_dir}")
+        return None
+    if not (meta.get("report_file") and meta.get("report_sha256")):
+        if not allow_legacy:
+            print(f"  ⚠ 历史报告缺少交付凭据，需显式允许导入: {run_dir}")
+            return None
+        print(f"  ⚠ 正在读取未校验内容指纹的历史报告: {run_dir}")
+
     # 优先找 query_*_*.md，找不到则 fallback 到 final_report.md
     query_files = sorted(run_dir.glob(f"query_{query_index + 1}_*.md"))
-    if query_files:
+    if meta.get("report_file"):
+        # 新运行只读交付记录指定的正文，避免旧 query_*.md 优先命中。
+        report_path = (run_dir / meta["report_file"]).resolve()
+        if report_path.parent != run_dir.resolve():
+            return None
+    elif query_files:
         report_path = query_files[0]
     else:
         report_path = run_dir / "final_report.md"
@@ -58,7 +81,16 @@ def load_case_content(exp_name: str, query: str, query_index: int) -> str | None
         print(f"  ⚠ 未找到报告: {run_dir} (query_*.md 或 final_report.md)")
         return None
 
-    content = report_path.read_text(encoding="utf-8")
+    try:
+        content = report_path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return None
+    if not content.strip():
+        return None
+    expected_hash = meta.get("report_sha256")
+    if expected_hash and expected_hash != report_fingerprint(content):
+        print(f"  ⚠ 报告内容已变化: {report_path}")
+        return None
     print(f"  📄 [{exp_name}] {report_path.name} ({len(content)} chars)")
     return content
 
@@ -86,6 +118,7 @@ def run_pairwise_evaluation(
     model: str = "deepseek-chat",
     query_indexes: list[int] | None = None,
     limit: int | None = None,
+    allow_legacy: bool = False,
 ) -> list[dict]:
     """运行两个实验组的逐对评估"""
 
@@ -117,8 +150,8 @@ def run_pairwise_evaluation(
 
         print(f"\n[{idx + 1}/{total}] {query_id} | {query[:40]}...")
 
-        content_a = load_case_content(exp_a, query, qi)
-        content_b = load_case_content(exp_b, query, qi)
+        content_a = load_case_content(exp_a, query, qi, allow_legacy=allow_legacy)
+        content_b = load_case_content(exp_b, query, qi, allow_legacy=allow_legacy)
 
         if not content_a or not content_b:
             print(f"  ❌ 跳过：缺少报告内容 (A={bool(content_a)}, B={bool(content_b)})")
@@ -200,6 +233,8 @@ def main():
                         help="只评估指定查询 (0-based)")
     parser.add_argument("--limit", type=int, default=None,
                         help="最多评估几个查询")
+    parser.add_argument("--allow-legacy-reports", action="store_true",
+                        help="显式导入旧版成功记录（无正文指纹，需人工核对）")
     args = parser.parse_args()
 
     if args.query_index is not None and args.limit is not None:
@@ -214,6 +249,7 @@ def main():
         model=args.model,
         query_indexes=query_indexes,
         limit=args.limit,
+        allow_legacy=args.allow_legacy_reports,
     )
 
 

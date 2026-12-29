@@ -9,6 +9,7 @@ import time
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from state import AgentState, case_result_key
+from report_delivery import require_report, write_text_atomic
 from config import PLANNING_KNOWLEDGE_MD, OUTPUT_DIR
 from llm import get_llm
 from services.llm_service import extract_content
@@ -21,6 +22,8 @@ import config
 
 async def generate_final_report(state: AgentState) -> AgentState:
     """生成最终报告（整合所有案例分析）"""
+    state["final_report"] = ""
+    state["is_complete"] = False
     print("\n" + "="*60)
     print("📄 生成最终报告 - 整合所有案例分析")
     print("="*60)
@@ -219,7 +222,8 @@ async def generate_final_report(state: AgentState) -> AgentState:
 
         response = await llm.ainvoke(messages)
 
-        if response and extract_content(response):
+        require_report(extract_content(response) if response else None)
+        if response:
             state["final_report"] = extract_content(response)
 
             print("\n✅ 报告生成完成")
@@ -235,9 +239,6 @@ async def generate_final_report(state: AgentState) -> AgentState:
             safe_query = re.sub(r'[\\/:*?"<>|]', '_', str(state['user_query'][:50]))
             os.makedirs(OUTPUT_DIR, exist_ok=True)
             report_filename = os.path.join(OUTPUT_DIR, f"final_report_{safe_query}.md")
-
-            with open(report_filename, "w", encoding="utf-8") as f:
-                f.write(extract_content(response))
 
             # 收集所有案例的详细分析并追加到文件
             print("📋 收集案例详细分析...")
@@ -266,16 +267,13 @@ async def generate_final_report(state: AgentState) -> AgentState:
                 for case_analysis in all_case_analyses:
                     appendix_content += case_analysis
 
-                # 将附录追加到文件
-                with open(report_filename, "a", encoding="utf-8") as f:
-                    f.write(appendix_content)
-
                 # 将附录追加到state中的报告内容
                 state["final_report"] += appendix_content
                 print(f"✅ 案例详细分析已追加到报告文件和state")
             else:
                 print("ℹ️ 未找到案例详细分析内容")
 
+            write_text_atomic(report_filename, state["final_report"])
             print(f"💾 报告已保存: {report_filename}")
 
             # 保存案例分析摘要（便于调试）
@@ -287,15 +285,13 @@ async def generate_final_report(state: AgentState) -> AgentState:
                 for problem_idx in range(1, 4):
                     f.write(f"问题{problem_idx}: {case_stats['by_problem'][problem_idx]['total']} 个案例\n")
 
-        else:
-            print("⚠️ 报告生成失败：无响应内容")
-            state["final_report"] = "# 报告生成失败\n\nLLM未返回有效内容。"
-
     except Exception as e:
         import traceback
         error_details = traceback.format_exc()
         print(f"⚠️ 报告生成异常: {str(e)}")
         print(f"详细堆栈跟踪:\n{error_details}")
-        state["final_report"] = f"# 报告生成失败\n\n错误信息: {str(e)}\n\n详细跟踪: {error_details[:1000]}"
+        state["final_report"] = ""
+        raise
 
+    state["is_complete"] = True
     return state

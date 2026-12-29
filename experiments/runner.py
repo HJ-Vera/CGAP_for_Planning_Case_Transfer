@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import config
 from llm import get_llm
+from report_delivery import require_report, report_fingerprint, write_text_atomic
 from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES, EXPERIMENTS
 
@@ -40,6 +41,16 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
         "run_dir": run_dir,
     }
 
+    meta_path = os.path.join(run_dir, "meta.json")
+
+    def save_metadata():
+        write_text_atomic(meta_path, json.dumps(
+            {k: v for k, v in result.items() if k != "run_dir"},
+            ensure_ascii=False, indent=2, default=str))
+
+    result["status"] = "running"
+    save_metadata()
+
     try:
         if mode == "single_llm":
             metrics, report, state = _run_baseline(query)
@@ -49,11 +60,17 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
             metrics, report, state = _run_workflow(query, exp_cfg)
 
         result["metrics"] = metrics
-        result["status"] = "success"
+        require_report(report)
 
         # ── 保存所有产出物 ──
         _save_outputs(run_dir, cases_dir, report, state, result)
+        result["report_file"] = "final_report.md"
+        result["report_sha256"] = report_fingerprint(report)
+        result["status"] = "success"
 
+    except (InterruptedError, asyncio.CancelledError) as e:
+        result["status"] = "cancelled"
+        result["error"] = str(e) or "用户取消"
     except Exception as e:
         result["status"] = "error"
         result["error"] = str(e)
@@ -62,10 +79,7 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
     result["end_time"] = time.strftime("%Y-%m-%d %H:%M:%S")
 
     # 保存 meta.json
-    meta_path = os.path.join(run_dir, "meta.json")
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump({k: v for k, v in result.items() if k != "run_dir"},
-                  f, ensure_ascii=False, indent=2, default=str)
+    save_metadata()
 
     return result
 
@@ -75,8 +89,7 @@ def _save_outputs(run_dir, cases_dir, report, state, result):
 
     # 1. 最终报告
     if report:
-        with open(os.path.join(run_dir, "final_report.md"), "w", encoding="utf-8") as f:
-            f.write(report)
+        write_text_atomic(os.path.join(run_dir, "final_report.md"), report)
 
     if state is None:
         return
@@ -235,7 +248,7 @@ def _run_workflow(query: str, exp_cfg: dict) -> tuple:
     elapsed = time.time() - start
 
     if result is None:
-        return {"elapsed_seconds": elapsed, "error": "workflow returned None"}, ""
+        raise RuntimeError("workflow failed before report delivery; see checkpoint diagnostics")
 
     # 收集指标
     metrics = {
@@ -261,7 +274,7 @@ def _run_plan_execute(query: str, exp_cfg: dict) -> tuple:
     elapsed = time.time() - start
 
     if result is None:
-        return {"elapsed_seconds": elapsed, "error": "pe returned None"}, "", None
+        raise RuntimeError("plan_execute failed before report delivery; see diagnostics")
 
     plan = result.get("plan", [])
     metrics = {
