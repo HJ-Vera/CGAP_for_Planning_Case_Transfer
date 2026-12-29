@@ -19,6 +19,12 @@ from ..policies.content_verification import ContentVerifier
 from ..policies.veto_policy import check_d8_no_override_d5
 
 
+def _has_text(value):
+    if isinstance(value, list):
+        return any(_has_text(item) for item in value)
+    return isinstance(value, str) and bool(value.strip())
+
+
 class PairwiseRunner:
     """Runs a full pairwise (A vs B) evaluation using two skills and a judge."""
 
@@ -29,6 +35,7 @@ class PairwiseRunner:
         self.parser = PairwiseParser()
         self.verbose = verbose
         self.judge_records = []
+        self.report_coverage = {}
         self._jinja_env = Environment(
             loader=FileSystemLoader(str(self.SKILLS_DIR)),
             autoescape=False,
@@ -96,8 +103,10 @@ class PairwiseRunner:
                 for side in ("A", "B"):
                     for dim in skill_config["dimensions"]:
                         reason = parsed.get("reasoning_chain", {}).get(side, {}).get(dim["id"], {})
-                        if not isinstance(reason, dict) or not reason.get("score_rationale") or not any(
-                            value for key, value in reason.items() if key != "score_rationale"):
+                        if (not isinstance(reason, dict)
+                                or not _has_text(reason.get("score_rationale"))
+                                or not any(_has_text(v) for k, v in reason.items()
+                                           if k != "score_rationale")):
                             errors.append(f"{side}.{dim['id']} 缺少评分依据")
             except (ValueError, TypeError, AttributeError) as exc:
                 errors = [str(exc)]
@@ -124,13 +133,13 @@ class PairwiseRunner:
         self._log(f"   Option B 长度: {len(option_b_content)} chars")
         self._log(f"{'═' * 60}")
 
+        self.report_coverage = {}
+        self.judge_records = []
         if not option_a_content.strip() or not option_b_content.strip():
             raise ValueError("两侧报告正文不能为空")
         if problem_ids is not None and (not problem_ids or len(set(problem_ids)) != len(problem_ids)):
             raise ValueError("问题清单必须非空且唯一")
         self.problem_ids = problem_ids
-        self.report_coverage = {}
-        self.judge_records = []
         t0 = time.time()
 
         obj_result = self._run_skill(
@@ -195,17 +204,6 @@ class PairwiseRunner:
             "B_weaknesses": _merge_str(obj_reason.get("B_weaknesses", ""), subj_reason.get("B_weaknesses", "")),
         }
 
-        total_elapsed = time.time() - t0
-        self._log(f"  overall_preference: {agg.overall_preference}")
-        self._log(f"  A 总分: {total_a} = {' + '.join(f'{k}={v}' for k,v in sorted(all_scores_a.items()))}")
-        self._log(f"  B 总分: {total_b} = {' + '.join(f'{k}={v}' for k,v in sorted(all_scores_b.items()))}")
-        if agg.veto_triggered:
-            self._log(f"  🚫 D5否决触发: {agg.veto_reason}")
-        if agg.d8_note:
-            self._log(f"  ⚠ d8_note: {agg.d8_note}")
-        self._log(f"  决定性因子: {agg.decisive_factor}")
-        self._log(f"  总耗时: {total_elapsed:.0f}s")
-
         # 内容指纹校验
         verifier = ContentVerifier()
         verification = verifier.verify(
@@ -215,14 +213,20 @@ class PairwiseRunner:
             reasoning=reasoning,
         )
         if verification.swap_flagged:
-            self._log(f"  ⚠️ 内容指纹校验: A/B可能混淆 (方向={verification.swap_direction}, "
-                      f"置信度={verification.swap_confidence:.3f})")
+            raise ValueError(
+                f"A/B 证据疑似混淆，待人工复核（方向={verification.swap_direction}, "
+                f"置信度={verification.swap_confidence:.3f}）"
+            )
         elif not verification.insufficient_terms:
             self._log(f"  🔒 内容指纹校验通过 (A→A={verification.a_reasoning_a_overlap:.2f} "
                       f"A→B={verification.a_reasoning_b_overlap:.2f} "
                       f"B→B={verification.b_reasoning_b_overlap:.2f} "
                       f"B→A={verification.b_reasoning_a_overlap:.2f})")
 
+        self._log(f"  overall_preference: {agg.overall_preference}")
+        self._log(f"  A 总分: {total_a} / B 总分: {total_b}")
+        self._log(f"  决定性因子: {agg.decisive_factor}")
+        self._log(f"  总耗时: {time.time() - t0:.0f}s")
         return {
             "query_id": query_id,
             "judge_records": self.judge_records,
