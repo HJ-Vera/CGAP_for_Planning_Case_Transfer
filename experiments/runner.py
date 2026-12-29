@@ -11,6 +11,9 @@ import traceback
 import asyncio
 import uuid
 import copy
+import hashlib
+from pathlib import Path
+from filelock import FileLock
 
 # 把项目根目录加入 path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -22,9 +25,29 @@ from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES, EXPERIMENTS
 
 
+def _file_version(path):
+    path = Path(path)
+    if not path.is_file():
+        return None
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _code_version():
+    # 独立快照可能没有 .git，直接记录生成代码和模板的内容版本。
+    root = Path(__file__).resolve().parents[1]
+    files = list(root.glob("*.py"))
+    for folder in ("agents", "experiments", "plan_execute", "prompts", "services", "tools"):
+        files.extend(p for p in (root / folder).rglob("*")
+                     if p.is_file() and "__pycache__" not in p.parts)
+    versions = {p.relative_to(root).as_posix(): _file_version(p) for p in files}
+    return report_fingerprint(json.dumps(versions, sort_keys=True))
+
+
 def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index: int) -> dict:
     """跑一组实验的一个查询，按标准目录结构保存所有产出物"""
 
+    started_ns = time.time_ns()
     exp_cfg = copy.deepcopy(exp_cfg)
     mode = exp_cfg.get("mode", "workflow")
 
@@ -44,6 +67,7 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
         "run_id": run_id,
         "query_id": f"Q{query_index+1:03d}",
         "config": exp_cfg,
+        "started_ns": started_ns,
         "start_time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "run_dir": run_dir,
     }
@@ -57,13 +81,24 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
         latest = {k: v for k, v in result.items() if k != "run_dir"}
         if latest.get("report_file"):
             latest["report_file"] = os.path.join("runs", run_id, "final_report.md")
-        write_text_atomic(os.path.join(query_dir, "meta.json"), json.dumps(
-            latest, ensure_ascii=False, indent=2, default=str))
+        # 同一查询可由多个进程执行。单次记录永远保存，只有最新尝试能更新入口。
+        pointer = Path(query_dir) / "meta.json"
+        with FileLock(str(pointer.with_suffix(".lock"))):
+            if pointer.exists():
+                current = json.loads(pointer.read_text(encoding="utf-8"))
+                if (current.get("started_ns", 0), current.get("run_id", "")) > (started_ns, run_id):
+                    return
+            write_text_atomic(pointer, json.dumps(latest, ensure_ascii=False, indent=2, default=str))
 
     result["status"] = "running"
     save_metadata()
 
     try:
+        result["code_version"] = _code_version()
+        result["data_version"] = {
+            key: _file_version(getattr(config, key))
+            for key in ("HONGKONG_DATA_FILE", "PLANNING_KNOWLEDGE_MD", "GEOJSON_PATH")
+        }
         overrides = {"OUTPUT_DIR": run_dir, "CHECKPOINT_DIR": os.path.join(run_dir, "checkpoints")}
         for key, flag in (("use_local_analysis", "USE_LOCAL_ANALYSIS"),
                           ("use_web_search", "USE_WEB_SEARCH"),
@@ -82,13 +117,16 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
                 metrics, report, state = _run_workflow(query, exp_cfg)
 
         result["metrics"] = metrics
-        require_report(report)
-
-        # ── 保存所有产出物 ──
-        _save_outputs(run_dir, cases_dir, report, state, result)
-        result["report_file"] = "final_report.md"
-        result["report_sha256"] = report_fingerprint(report)
-        result["status"] = "success"
+        if state and state.get("review_status") == "pending":
+            _save_outputs(run_dir, cases_dir, "", state, result)
+            result["status"] = "pending_review"
+            result["draft_file"] = "gap_analysis.md" if state.get("adaptation_plan") else None
+        else:
+            require_report(report)
+            _save_outputs(run_dir, cases_dir, report, state, result)
+            result["report_file"] = "final_report.md"
+            result["report_sha256"] = report_fingerprint(report)
+            result["status"] = "success"
 
     except (InterruptedError, asyncio.CancelledError) as e:
         result["status"] = "cancelled"
@@ -356,18 +394,25 @@ if __name__ == "__main__":
                         help="只跑指定查询，如: 0")
     args = parser.parse_args()
 
+    results = []
     if args.exp and args.query_index is not None:
         # 跑单个实验
         cfg = EXPERIMENTS[args.exp]
         q = TEST_QUERIES[args.query_index]
         result = run_single_experiment(args.exp, cfg, q, args.query_index)
-        print(json.dumps(result.get("metrics", {}), indent=2, ensure_ascii=False))
+        results.append(result)
+        print(json.dumps({key: result[key] for key in ("run_id", "status", "metrics", "error", "draft_file")
+                          if key in result}, indent=2, ensure_ascii=False))
     elif args.exp:
         # 跑一组实验的所有查询
         cfg = EXPERIMENTS[args.exp]
         for qi, q in enumerate(TEST_QUERIES):
             result = run_single_experiment(args.exp, cfg, q, qi)
+            results.append(result)
             print(f"{q[:20]}... → {result['status']}")
     else:
         # 跑全部
-        run_all()
+        results = run_all()
+
+    if any(r["status"] != "success" for r in results):
+        raise SystemExit(1)

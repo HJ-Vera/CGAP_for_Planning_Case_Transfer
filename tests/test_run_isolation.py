@@ -54,3 +54,51 @@ def test_plan_execute_coroutine_bridge_keeps_run_settings():
         with config.run_settings({"USE_LOCAL_ANALYSIS": False}):
             return run_coroutine_blocking(read())
     assert asyncio.run(run()) is False
+
+
+def test_older_finish_cannot_replace_newer_failure(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from experiments import runner
+    from eval import run_eval
+    monkeypatch.setattr(runner, "RESULTS_DIR", str(tmp_path))
+    monkeypatch.setattr(run_eval, "EXPERIMENTS_DIR", tmp_path)
+    started, release = Event(), Event()
+
+    def slow(messages):
+        started.set()
+        assert release.wait(10)
+        return SimpleNamespace(content="# earlier")
+
+    args = ("baseline", {"mode": "single_llm"}, "q", 0)
+    monkeypatch.setattr(runner, "get_llm", lambda **kw: SimpleNamespace(invoke=slow))
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(runner.run_single_experiment, *args)
+        try:
+            assert started.wait(5)
+            monkeypatch.setattr(runner, "get_llm", lambda **kw: SimpleNamespace(
+                invoke=lambda messages: SimpleNamespace(content="")))
+            assert runner.run_single_experiment(*args)["status"] == "error"
+        finally:
+            release.set()
+        earlier = first.result()
+    assert earlier["status"] == "success"
+    assert (Path(earlier["run_dir"]) / "final_report.md").read_text() == "# earlier"
+    assert run_eval.load_case_content("baseline", "q", 0) is None
+
+
+def test_run_records_code_and_data_versions(monkeypatch, tmp_path):
+    from experiments import runner
+    import config
+    monkeypatch.setattr(runner, "RESULTS_DIR", str(tmp_path))
+    monkeypatch.setattr(runner, "get_llm", lambda **kw: SimpleNamespace(
+        invoke=lambda messages: SimpleNamespace(content="# delivered")))
+    data = tmp_path / "areas.xlsx"
+    monkeypatch.setattr(config, "HONGKONG_DATA_FILE", str(data))
+    args = ("baseline", {"mode": "single_llm"}, "q", 0)
+    data.write_bytes(b"first")
+    first = runner.run_single_experiment(*args)
+    data.write_bytes(b"second")
+    second = runner.run_single_experiment(*args)
+    assert first["code_version"] and first["code_version"] == second["code_version"]
+    assert first["data_version"] != second["data_version"]

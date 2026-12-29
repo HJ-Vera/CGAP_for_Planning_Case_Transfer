@@ -187,3 +187,19 @@ def test_failed_experiment_is_skipped_before_contacting_judge(monkeypatch, tmp_p
 
     monkeypatch.setattr(run_eval, "get_judge", lambda *args: Judge())
     assert run_eval.run_pairwise_evaluation("baseline", "baseline", query_indexes=[0]) == []
+
+
+def test_experiment_cli_signals_failed_delivery(monkeypatch, tmp_path, capsys):
+    import runpy
+    import sys
+    import experiments
+    import llm
+
+    monkeypatch.setattr(experiments, "RESULTS_DIR", str(tmp_path))
+    monkeypatch.setattr(llm, "get_llm", lambda **kw: SimpleNamespace(
+        invoke=lambda messages: SimpleNamespace(content="")))
+    monkeypatch.setattr(sys, "argv", ["experiments.runner", "--exp", "baseline_single_llm", "--query-index", "0"])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(Path(experiments.__file__).with_name("runner.py")), run_name="__main__")
+    assert exc.value.code == 1
+    assert "error" in capsys.readouterr().out
