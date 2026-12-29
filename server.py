@@ -306,7 +306,7 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
             return await _run_step_async(
                 task_id, msg_queue, step_id, lambda: fn(current), cancel_event)
 
-        state = await build_workflow(ckpt, step_runner=step_runner).ainvoke(state)
+        state = await build_workflow(ckpt, step_runner=step_runner, completed_steps=completed_steps).ainvoke(state)
         if state.get("review_status") == "pending":
             task["status"] = "pending_review"
             task["result"] = {"adaptation_plan": state.get("adaptation_plan", ""),

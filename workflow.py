@@ -17,25 +17,20 @@ from router import should_continue
 
 from checkpoint import CheckpointManager
 
-_module_ckpt_manager: CheckpointManager = None
-
-
-def set_checkpoint_manager(mgr: CheckpointManager):
-    global _module_ckpt_manager
-    _module_ckpt_manager = mgr
-
-
-def _wrap_with_checkpoint(step_name: str, fn, step_runner=None):
-    """包装 agent 函数，执行后自动保存 checkpoint（支持 sync/async）"""
+def _wrap_with_checkpoint(step_name, fn, ckpt, step_runner, completed):
     async def wrapped(state):
+        if step_name in completed and step_name != "feedback_loop":
+            return {}
         result = await step_runner(step_name, fn, state) if step_runner else await fn(state)
-        if _module_ckpt_manager:
-            _module_ckpt_manager.save(result, step_name)
+        if ckpt:
+            ckpt.save_step(state, result, step_name)
+        if step_name == "feedback_loop":
+            completed.clear()
         return result
     return wrapped
 
 
-def build_workflow(ckpt: CheckpointManager = None, *, agents=None, step_runner=None):
+def build_workflow(ckpt: CheckpointManager = None, *, agents=None, step_runner=None, completed_steps=()):
     """
     构建 LangGraph 工作流。节点、顺序、并行分组、评审循环全部来自 pipeline.STAGES。
 
@@ -48,8 +43,7 @@ def build_workflow(ckpt: CheckpointManager = None, *, agents=None, step_runner=N
     三个节点各自只返回局部状态 {"case_results": {"problem_N": [...]}}，
     由 state.py 中的 merge_case_results reducer 自动合并。
     """
-    if ckpt:
-        set_checkpoint_manager(ckpt)
+    completed = set(completed_steps)
 
     workflow = StateGraph(AgentState)
     agents = agents or {}
@@ -72,7 +66,7 @@ def build_workflow(ckpt: CheckpointManager = None, *, agents=None, step_runner=N
         nodes[step_id] = _case_query_node(i)
 
     for step_id in ordered_step_ids():
-        workflow.add_node(step_id, _wrap_with_checkpoint(step_id, nodes[step_id], step_runner))
+        workflow.add_node(step_id, _wrap_with_checkpoint(step_id, nodes[step_id], ckpt, step_runner, completed))
 
     entry = STAGES[0].members[0]
     review = next(s for s in STAGES if s.review)

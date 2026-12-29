@@ -33,7 +33,7 @@ def merge_case_results(existing: Dict, update: Dict) -> Dict:
     并行 case_query 节点各自返回局部 {"problem_N": [...]}，这里是唯一的合并规则。
     LangGraph 走 Annotated reducer；main.py / server.py 手动驱动时也调用它。
     """
-    return {**existing, **update}
+    return {**existing, **update} if update else {}
 
 
 class AgentState(TypedDict):

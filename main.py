@@ -136,7 +136,7 @@ async def main(user_query: str, resume_run_id: str = None):
         if saved_state:
             print(f"\n🔄 从断点恢复: run_id={resume_run_id}, 上次完成步骤={last_step}")
             # 从已完成步骤的下一步开始
-            return _resume_from_checkpoint(saved_state, last_step, ckpt)
+            return await _resume_from_checkpoint(saved_state, last_step, ckpt)
         else:
             print(f"⚠️ 未找到 run_id={resume_run_id} 的 checkpoint，将从头开始")
 
@@ -208,92 +208,7 @@ async def main(user_query: str, resume_run_id: str = None):
 
 
 async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
-    """从 checkpoint 恢复执行 — 按 pipeline.STAGES 顺序直接调用 agent，跳过已完成步骤"""
-    from agents.scenario_agent import scenario_deconstruction_agent
-    from agents.case_query_agent import case_query_agent
-    from agents.gap_analysis_agent import gap_analysis_agent
-    from agents.evaluation_agent import evaluation_agent
-    from agents.feedback import feedback_loop
-    from agents.report_generator import generate_final_report
-    from router import should_continue
-
-    single_agents = {
-        "scenario_deconstruction": scenario_deconstruction_agent,
-        "gap_analysis": gap_analysis_agent,
-        "evaluation": evaluation_agent,
-        "feedback_loop": feedback_loop,
-        "generate_report": generate_final_report,
-    }
-
-    completed_steps = set(ckpt.get_completed_steps())
-    if STAGES[-1].members[0] in completed_steps:
-        print("✅ 上次已经完成了所有步骤")
-        return saved_state
-
-    state = saved_state
-    print(f"⏭️ 跳过已完成步骤: {sorted(completed_steps)}")
-
-    async def _run_single(step_id: str):
-        nonlocal state
-        print(f"\n▶️ 执行: {step_id}")
-        state = await single_agents[step_id](state)
-        ckpt.save(state, step_id)
-
-    async def _run_case_queries(members):
-        nonlocal state
-        pending = [i for i, m in enumerate(members) if m not in completed_steps]
-        if not pending:
-            return
-        print(f"\n▶️ 执行案例查询: {[members[i] for i in pending]}")
-        state_snapshot = dict(state)
-        sem = asyncio.Semaphore(len(members))  # 几个节点就允许几个并发
-
-        async def _run_case(idx):
-            async with sem:
-                cases = await case_query_agent(state_snapshot, idx)
-            return idx, {case_result_key(idx + 1): cases}
-
-        for idx, partial in await asyncio.gather(*[_run_case(i) for i in pending]):
-            state["case_results"] = merge_case_results(state.get("case_results", {}), partial)
-            ckpt.save(state, members[idx])
-            print(f"  ✅ {members[idx]} 完成")
-
-    try:
-        for stage in STAGES:
-            if stage.review:
-                evaluation, feedback_id = stage.members
-                for iteration in range(MAX_REVIEW_ITERATIONS):
-                    print(f"\n▶️ 执行: {evaluation} (第 {iteration + 1} 轮)")
-                    await _run_single(evaluation)
-                    if should_continue(state) == REVIEW_PASSED:
-                        break
-                    print("  🔄 方案需要改进，启动反馈...")
-                    await _run_single(feedback_id)
-            elif len(stage.members) == 1:
-                if stage.members[0] not in completed_steps:
-                    await _run_single(stage.members[0])
-            else:
-                await _run_case_queries(stage.members)
-
-        print("\n" + "=" * 60)
-        print("📊 最终报告")
-        print("=" * 60 + "\n")
-        print(state.get("final_report", ""))
-
-        report_path = os.path.join(config.OUTPUT_DIR, "planning_report.md")
-        with open(report_path, "w", encoding="utf-8") as f:
-            f.write(state.get("final_report", ""))
-        print(f"\n💾 报告已保存至: {report_path}")
-
-        return state
-
-    except InterruptedError:
-        raise
-    except Exception as e:
-        print(f"\n❌ 恢复执行失败: {e}")
-        print(f"💡 再次恢复: python main.py --resume {ckpt.run_id}")
-        traceback.print_exc()
-        return None
+    return await build_workflow(ckpt, completed_steps=ckpt.get_completed_steps()).ainvoke(saved_state)
 
 
 if __name__ == "__main__":

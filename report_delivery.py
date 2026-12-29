@@ -12,7 +12,8 @@ def report_fingerprint(content):
 
 def write_text_atomic(path, content):
     path = Path(path)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    prefix = "report" if "report" in path.name else "tmp"
+    temporary = path.with_name(f".{prefix}-{uuid.uuid4().hex[:8]}")
     try:
         with temporary.open("w", encoding="utf-8", newline="") as stream:
             stream.write(content)
