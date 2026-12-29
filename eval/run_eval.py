@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,11 +28,46 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES
-from report_delivery import report_fingerprint
+from report_delivery import report_fingerprint, write_text_atomic
 
 # 实验输出目录：与 experiments/runner.py 的写方共用同一个常量
 EXPERIMENTS_DIR = Path(RESULTS_DIR).resolve()
 EVAL_OUTPUT_DIR = Path(__file__).resolve().parent / "eval_output"
+
+
+def create_comparison(exp_a, exp_b, query, query_index, *, allow_legacy=False):
+    options = {}
+    for side, method in (("A", exp_a), ("B", exp_b)):
+        safe = re.sub(r'[\\/:*?"<>|]', '_', query[:20])
+        directory = EXPERIMENTS_DIR / method / f"query_{query_index+1}_{safe}"
+        meta = json.loads((directory / "meta.json").read_text(encoding="utf-8"))
+        if meta.get("query", query) != query:
+            raise ValueError("报告的查询身份不符")
+        content = load_case_content(method, query, query_index, allow_legacy=allow_legacy)
+        if content is None:
+            raise ValueError("报告未交付或内容无效")
+        if meta.get("report_file"):
+            path = directory / meta["report_file"]
+        else:
+            candidates = sorted(directory.glob(f"query_{query_index+1}_*.md"))
+            path = candidates[0] if candidates else directory / "final_report.md"
+        if report_fingerprint(path.read_bytes().decode("utf-8")) != report_fingerprint(content):
+            raise ValueError("绑定过程中报告内容发生变化")
+        options[side] = {"method": method, "run_id": meta.get("run_id", "legacy"),
+                         "path": str(path.resolve()), "sha256": report_fingerprint(content)}
+    return {"pair_id": uuid.uuid4().hex, "query_id": f"Q{query_index+1:03d}",
+            "query": query, "options": options, "version": 1}
+
+
+def load_comparison(pair):
+    contents = []
+    for side in ("A", "B"):
+        source = pair["options"][side]
+        content = Path(source["path"]).read_bytes().decode("utf-8")
+        if not content.strip() or report_fingerprint(content) != source["sha256"]:
+            raise ValueError(f"{side} 报告内容与比较清单不符")
+        contents.append(content)
+    return tuple(contents)
 
 
 def load_case_content(exp_name: str, query: str, query_index: int, *, allow_legacy: bool = False) -> str | None:
@@ -127,7 +163,8 @@ def run_pairwise_evaluation(
     runner = PairwiseRunner(judge)
 
     comparison_name = f"{exp_a}_VS_{exp_b}"
-    output_dir = EVAL_OUTPUT_DIR / comparison_name
+    batch_id = uuid.uuid4().hex[:12]
+    output_dir = EVAL_OUTPUT_DIR / comparison_name / batch_id
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if query_indexes is None:
@@ -150,11 +187,14 @@ def run_pairwise_evaluation(
 
         print(f"\n[{idx + 1}/{total}] {query_id} | {query[:40]}...")
 
-        content_a = load_case_content(exp_a, query, qi, allow_legacy=allow_legacy)
-        content_b = load_case_content(exp_b, query, qi, allow_legacy=allow_legacy)
-
-        if not content_a or not content_b:
-            print(f"  ❌ 跳过：缺少报告内容 (A={bool(content_a)}, B={bool(content_b)})")
+        try:
+            pair = create_comparison(exp_a, exp_b, query, qi, allow_legacy=allow_legacy)
+            content_a, content_b = load_comparison(pair)
+            write_text_atomic(output_dir / f"{query_id}.comparison.json", json.dumps(pair, ensure_ascii=False, indent=2))
+        except (OSError, ValueError) as error:
+            write_text_atomic(output_dir / f"{query_id}.rejected.json", json.dumps({
+                "query_id": query_id, "status": "excluded", "reason": str(error)}, ensure_ascii=False))
+            print(f"跳过 {query_id}: {error}")
             continue
 
         start = time.time()
@@ -170,6 +210,10 @@ def run_pairwise_evaluation(
             # result 已是扁平格式，直接追加元数据
             eval_record = {
                 "query_id": query_id,
+                "pair_id": pair["pair_id"],
+                "comparison": pair,
+                "batch_id": batch_id,
+                "judge": {"model": model, "type": judge_type},
                 "query": query,
                 "exp_a": exp_a,
                 "exp_b": exp_b,
@@ -201,6 +245,7 @@ def run_pairwise_evaluation(
                 print(f"     d8_note: {d8_note}")
 
         except Exception as e:
+            write_text_atomic(output_dir / f"{query_id}.rejected.json", json.dumps({"query_id": query_id, "pair_id": pair["pair_id"], "status": "invalid", "reason": str(e)}, ensure_ascii=False))
             elapsed = time.time() - start
             print(f"  ❌ 评估失败 ({elapsed:.0f}s): {e}")
             import traceback
