@@ -30,6 +30,11 @@ def compute_diffs(human_df, llm_df=None, human_score_col="human_score", llm_scor
         if version in human_df or version in llm_df:
             if version not in human_df or version not in llm_df:
                 raise ValueError(f"人工与模型记录必须明确同一 {version}")
+            for frame in (human_df, llm_df):
+                if frame[version].isna().any() or frame[version].astype(str).str.strip().eq("").any():
+                    raise ValueError(f"{version} 不能为空")
+                if version == "batch_id" and frame.groupby("case")[version].nunique().gt(1).any():
+                    raise ValueError("同一比较的八维分数必须来自同一批次")
             a, b = set(human_df[version]), set(llm_df[version])
             if a != b or (version == "rubric_version" and len(a) != 1):
                 raise ValueError(f"{version} 不一致，不能混算")
@@ -56,8 +61,10 @@ def compute_diffs(human_df, llm_df=None, human_score_col="human_score", llm_scor
                 if len(queries) != 1:
                     raise ValueError("同一比较对应多个查询")
                 row["query_id"] = queries[0]
+            for version in keys[3:]:
+                row[version] = target.loc[dim, version]
             rows.append(row)
-    result = pd.DataFrame(rows, columns=["case", "dimension", "human_diff", "llm_diff"] + (["query_id"] if "query_id" in llm_df else []))
+    result = pd.DataFrame(rows, columns=["case", "dimension", "human_diff", "llm_diff"] + (["query_id"] if "query_id" in llm_df else []) + keys[3:])
     result.attrs["exclusions"] = exclusions
     return result
 

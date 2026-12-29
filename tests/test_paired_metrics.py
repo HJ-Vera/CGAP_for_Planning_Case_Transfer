@@ -72,3 +72,52 @@ def test_full_metrics_run_records_its_population_and_seed():
     assert results['n_differences'] == 32
     assert results['bootstrap_agreement']['seed'] == 7
     assert results['agreement']['agreement_rate'] == 1
+
+
+def test_metrics_quarantine_flagged_scores_and_preserve_rejections(tmp_path):
+    import json
+    from eval.policies.aggregation_policy import SCORE_KEY_TO_DIM
+    record = {'query_id': 'Q001', 'pair_id': 'pair1',
+              'comparison': {'options': {'A': {'method': 'left'}, 'B': {'method': 'right'}}},
+              'content_verification': {'swap_flagged': True},
+              'scores': {s: {k: 3 for k in SCORE_KEY_TO_DIM} for s in 'AB'}}
+    (tmp_path / 'Q001.json').write_text(json.dumps(record))
+    (tmp_path / 'Q999.rejected.json').write_text(json.dumps({
+        'query_id': 'Q999', 'status': 'excluded', 'reason': 'no report'}))
+    pipe = MetricsPipeline()
+    assert pipe.load_llm(tmp_path).empty
+    assert {r["query_id"] for r in pipe.exclusions} == {"Q001", "Q999"}
+    assert any(r["reason"] == "no report" for r in pipe.exclusions)
+
+
+def test_metrics_never_combine_d8_from_another_batch():
+    from eval.metrics.agreement import compute_diffs
+    frame = pd.DataFrame([("pair", m, f"D{i}", 4, "other" if i == 8 else "batch")
+                          for m in ("workflow", "baseline") for i in range(1, 9)],
+                         columns=["case", "group", "dimension", "human_score", "batch_id"])
+    with pytest.raises(ValueError, match="批次"):
+        compute_diffs(frame, frame.rename(columns={"human_score": "llm_score"}))
+
+
+def test_saved_population_retains_scores_and_version():
+    frame = pd.DataFrame([("pair", m, f"D{i}", v, "batch", "v2")
+                          for m, v in [("workflow", 4), ("baseline", 2)] for i in range(1, 9)],
+                         columns=["case", "group", "dimension", "human_score", "batch_id", "rubric_version"])
+    pipe = MetricsPipeline(n_boot=5)
+    pipe.human_df = frame
+    pipe.llm_df = frame.rename(columns={"human_score": "llm_score"})
+    assert pipe.run()["included"][0] == dict(case="pair", dimension="D1", human_diff=2,
+                                            llm_diff=2, batch_id="batch", rubric_version="v2")
+
+
+def test_all_excluded_batch_keeps_zero_population_and_reasons(tmp_path):
+    import json
+    (tmp_path / "Q999.rejected.json").write_text(json.dumps({
+        "query_id": "Q999", "status": "invalid", "reason": "no score"}))
+    pipe = MetricsPipeline()
+    llm = pipe.load_llm(tmp_path)
+    pipe.human_df = llm.rename(columns={"llm_score": "human_score"})
+    result = pipe.run()
+    assert result["n_comparisons"] == result["n_differences"] == 0
+    assert result["exclusions"][0]["reason"] == "no score"
+    assert "agreement" not in result

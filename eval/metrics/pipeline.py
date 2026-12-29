@@ -79,6 +79,15 @@ class MetricsPipeline:
                 data = json.loads(file.read_text(encoding="utf-8-sig"))
                 if not isinstance(data, dict):
                     raise ValueError("记录不是对象")
+                flagged = (data.get("content_verification") or {}).get("swap_flagged")
+                if flagged or file.name.endswith(".rejected.json") or data.get("status") in (
+                        "excluded", "invalid", "pending_review"):
+                    self.exclusions.append({
+                        "file": str(file), "query_id": data.get("query_id"),
+                        "pair_id": data.get("pair_id"), "batch_id": data.get("batch_id", file.parent.name),
+                        "reason": "A/B 证据疑似混淆，待复核" if flagged else data.get("reason", "未通过评估"),
+                    })
+                    continue
                 if "scores" not in data:
                     continue
                 options = data.get("comparison", {}).get("options", {})
@@ -124,9 +133,15 @@ class MetricsPipeline:
 
     def run(self) -> dict:
         """运行完整评估管线"""
-        diff = self.merge_and_compute_diff()
-        if diff is None or diff.empty:
-            return {"error": "差异数据为空"}
+        if self.llm_df is not None and self.llm_df.empty:
+            self.diff = pd.DataFrame()
+        else:
+            self.merge_and_compute_diff()
+        diff = self.diff
+        if diff.empty:
+            self.results = {"error": "没有可配对的完整评分", "included": [],
+                            "exclusions": self.exclusions, "n_comparisons": 0, "n_differences": 0}
+            return self.results
 
         print("\n" + "=" * 60)
         print("📊 评估指标计算")
@@ -161,7 +176,7 @@ class MetricsPipeline:
         print(f"ICC Bootstrap: {bs_icc['mean']:.3f} [95% CI: {bs_icc['ci_lower']:.3f}, {bs_icc['ci_upper']:.3f}]")
 
         self.results = {
-            "included": diff[["case", "dimension"]].to_dict("records"),
+            "included": diff.to_dict("records"),
             "exclusions": self.exclusions,
             "n_comparisons": int(diff["case"].nunique()),
             "n_differences": len(diff),
@@ -199,6 +214,8 @@ class MetricsPipeline:
             return "请先调用 run()"
 
         r = self.results
+        if "error" in r:
+            return r["error"]
         lines = [
             "=" * 50,
             "评估指标报告",
@@ -224,6 +241,7 @@ class MetricsPipeline:
     def save_results(self, path: str | None = None):
         """保存结果 JSON"""
         p = path or (self.output_dir / "metrics_results.json" if self.output_dir else "metrics_results.json")
+        Path(p).parent.mkdir(parents=True, exist_ok=True)
         with open(p, "w", encoding="utf-8") as f:
             json.dump(self.results, f, ensure_ascii=False, indent=2, default=str)
         print(f"💾 结果已保存: {p}")
