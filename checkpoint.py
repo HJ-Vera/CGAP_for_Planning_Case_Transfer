@@ -114,7 +114,8 @@ class CheckpointManager:
             if os.path.exists(meta_path):
                 with open(meta_path, "r", encoding="utf-8") as f:
                     meta = json.load(f)
-                runs.append(meta)
+                if meta.get("run_id") == d:
+                    runs.append(meta)
         return runs
 
     def get_completed_steps(self) -> list:

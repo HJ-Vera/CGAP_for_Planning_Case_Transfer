@@ -63,3 +63,38 @@ def test_exhausted_content_review_never_generates_formal_report():
         "generate_report": forbidden}).ainvoke({"case_results": {}, "final_report": ""}))
     assert result["review_status"] == "pending"
     assert not result["final_report"]
+
+
+def test_resumed_no_gap_review_uses_problem_identity(monkeypatch):
+    import config
+    from agents import evaluation_agent as module
+    from types import SimpleNamespace
+
+    class Reviewer:
+        async def ainvoke(self, messages):
+            prompt = messages[-1].content
+            assert "### 住房\n住房摘要" in prompt and "### 交通\n交通摘要" in prompt
+            return SimpleNamespace(content="问题匹配度:90\n信息完整性:90\n逻辑连贯性:90\n实施可行性:90")
+
+    monkeypatch.setattr(module, "get_llm", lambda **kw: Reviewer())
+    with config.run_settings({"USE_GAP_ANALYSIS": False}):
+        asyncio.run(module.evaluation_agent({
+            "user_query": "q", "local_context": {}, "core_problems": ["住房", "交通", "社区"],
+            "case_results": {f"problem_{i}": [{"global_summary": title + "摘要"}]
+                             for i, title in [(3, "社区"), (1, "住房"), (2, "交通")]},
+        }))
+
+
+def test_out_of_range_fraction_cannot_pass_review(monkeypatch):
+    import pytest
+    from agents import evaluation_agent as module
+    from types import SimpleNamespace
+
+    class Reviewer:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content="问题匹配度:100.9/100 - 异常\n信息完整性:90/100\n逻辑连贯性:90\n实施可行性:90")
+
+    monkeypatch.setattr(module, "get_llm", lambda **kw: Reviewer())
+    with pytest.raises(RuntimeError, match="评分"):
+        asyncio.run(module.evaluation_agent({"user_query": "q", "local_context": {},
+                                             "core_problems": ["住房"], "adaptation_plan": "plan"}))

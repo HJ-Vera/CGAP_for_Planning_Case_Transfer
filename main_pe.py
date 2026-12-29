@@ -113,3 +113,5 @@ if __name__ == "__main__":
     print("=" * 60 + "\n")
 
     result = asyncio.run(main(args.query))
+    if result is None:
+        raise SystemExit(1)

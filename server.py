@@ -12,7 +12,7 @@ import sys
 import asyncio
 import json
 import queue
-import time
+import uuid
 import warnings
 import logging
 import io
@@ -143,18 +143,33 @@ async def start_run(request: Request):
     if not user_query:
         return JSONResponse({"error": "query \u4e0d\u80fd\u4e3a\u7a7a"}, status_code=400)
 
-    task_id = f"task_{int(time.time()*1000)}"
+    from checkpoint import CheckpointManager
+    requested = body.get("run_id") or body.get("resume_run_id")
+    candidates = [r for r in CheckpointManager.list_runs()
+                  if r.get("user_query") == user_query and r.get("last_step") != "generate_report"]
+    if requested:
+        candidates = [r for r in candidates if r["run_id"] == requested]
+        if not candidates:
+            return JSONResponse({"error": "找不到匹配的可恢复任务"}, status_code=404)
+    if len(candidates) > 1:
+        return JSONResponse({"error": "请选择要恢复的运行编号", "runs": candidates}, status_code=409)
+    run_id = candidates[0]["run_id"] if candidates else None
+    if run_id and any(t["run_id"] == run_id and t["status"] == "running" for t in _tasks.values()):
+        return JSONResponse({"error": "此任务正在运行"}, status_code=409)
+    ckpt = CheckpointManager(run_id)
+    task_id = f"task_{uuid.uuid4().hex}"
     msg_queue: queue.Queue = queue.Queue()
 
     _tasks[task_id] = {
         "queue": msg_queue,
+        "run_id": ckpt.run_id,
         "result": None,
         "status": "running",
     }
 
     asyncio.create_task(_run_workflow(task_id, user_query, msg_queue))
 
-    return JSONResponse({"task_id": task_id})
+    return JSONResponse({"task_id": task_id, "run_id": ckpt.run_id})
 
 
 @app.get("/api/stream/{task_id}")
@@ -169,7 +184,7 @@ async def status(task_id: str):
     if task_id not in _tasks:
         return JSONResponse({"error": "task not found"}, status_code=404)
     task = _tasks[task_id]
-    resp = {"status": task["status"]}
+    resp = {"status": task["status"], "run_id": task["run_id"]}
     if task["result"] is not None:
         resp["result"] = task["result"]
     return JSONResponse(resp)
@@ -278,22 +293,16 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
                 "is_complete": False,
             }
 
-        existing = CheckpointManager.find_latest_run(user_query)
-        if existing:
-            _, saved_state = existing.load_latest()
-            done = existing.get_completed_steps()
-            if saved_state and "generate_report" not in done:
-                state = saved_state
-                completed_steps = set(done)
-                ckpt = existing
-                msg_queue.put({"type": "status", "agent": "system",
-                               "text": f"\U0001f504 \u4ece\u65ad\u70b9\u6062\u590d run_id={ckpt.run_id}\uff0c"
-                                       f"\u8df3\u8fc7: {sorted(completed_steps)}"})
-            else:
-                ckpt = CheckpointManager()
-                state = _fresh_state()
+        ckpt = CheckpointManager(task["run_id"])
+        _, saved_state = ckpt.load_latest()
+        if saved_state:
+            if saved_state.get("user_query") != user_query:
+                raise ValueError("断点中的问题与请求不一致")
+            state = saved_state
+            completed_steps = set(ckpt.get_completed_steps())
+            msg_queue.put({"type": "status", "agent": "system",
+                           "text": f"从断点恢复 run_id={ckpt.run_id}，跳过: {sorted(completed_steps)}"})
         else:
-            ckpt = CheckpointManager()
             state = _fresh_state()
 
         msg_queue.put({"type": "status", "agent": "system",
@@ -303,8 +312,12 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
 
         async def step_runner(step_id, fn, current):
             await _check_cancelled()
-            return await _run_step_async(
-                task_id, msg_queue, step_id, lambda: fn(current), cancel_event)
+            try:
+                return await _run_step_async(
+                    task_id, msg_queue, step_id, lambda: fn(current), cancel_event)
+            except Exception:
+                task.setdefault("step", step_id)
+                raise
 
         state = await build_workflow(ckpt, step_runner=step_runner, completed_steps=completed_steps).ainvoke(state)
         if state.get("review_status") == "pending":
@@ -330,11 +343,13 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
 
     except Exception as e:
         import traceback
-        error_msg = traceback.format_exc()
+        traceback.print_exc()
+        step = task.get("step", "初始化")
         msg_queue.put({"type": "error", "agent": "system",
-                       "text": f"\u274c \u9519\u8bef: {str(e)}\n{error_msg}"})
+                       "text": f"错误: {e}（运行 {task['run_id']}，失败步骤 {step}）"})
         task["status"] = "error"
-        task["result"] = {"error": str(e)}
+        task["result"] = {"error": str(e), "retry_step": step,
+                          "resume_run_id": task["run_id"] if task.get("step") and ckpt.get_last_step() else None}
 
     finally:
         _cancel_events.pop(task_id, None)

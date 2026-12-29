@@ -83,7 +83,27 @@ function handleKeyDown(e) {
 
 // ── Core: Send & Stream ──────────────────────────────────────
 
-async function sendQuery() {
+function offerResume(query, runs) {
+  const actions = document.createElement("div");
+  actions.className = "message agent resume-actions";
+  for (const run of runs) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = run.run_id
+      ? ["恢复", run.run_id, run.timestamp, run.last_step].filter(Boolean).join(" · ")
+      : "重新开始";
+    button.addEventListener("click", () => {
+      if (isRunning) return;
+      actions.remove();
+      sendQuery(run.run_id, query);
+    });
+    actions.appendChild(button);
+  }
+  $("#messages").appendChild(actions);
+  scrollToBottom();
+}
+
+async function sendQuery(runId = null, savedQuery = "") {
   // 如果正在运行，点击按钮 = 终止
   if (isRunning) {
     cancelTask();
@@ -91,7 +111,7 @@ async function sendQuery() {
   }
 
   const input = $("#queryInput");
-  const query = input.value.trim();
+  const query = savedQuery || input.value.trim();
   if (!query) return;
 
   isRunning = true;
@@ -116,12 +136,13 @@ async function sendQuery() {
     const resp = await fetch("/api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query, run_id: runId }),
     });
 
     if (!resp.ok) {
       const err = await resp.json();
       addSystemMessage("❌ " + (err.error || "启动失败"), "error");
+      if (err.runs) offerResume(query, err.runs);
       endRun();
       return;
     }
@@ -133,14 +154,14 @@ async function sendQuery() {
     addThinking();
 
     // Start SSE stream
-    connectSSE(currentTaskId);
+    connectSSE(currentTaskId, query);
   } catch (e) {
     addSystemMessage("❌ 网络错误: " + e.message, "error");
     endRun();
   }
 }
 
-function connectSSE(taskId) {
+function connectSSE(taskId, query) {
   const source = new EventSource(`/api/stream/${taskId}`);
 
   // Map of stepId → log DOM container
@@ -232,6 +253,11 @@ function connectSSE(taskId) {
 
     if (data.final_report) {
       addReportMessage(data.final_report);
+    } else if (data.adaptation_plan) {
+      addSystemMessage("待人工复核草稿\n" + data.adaptation_plan, "draft");
+    } else if (data.error) {
+      addSystemMessage("重试失败步骤，已保存的进度将保留。");
+      offerResume(query, [{run_id: data.resume_run_id, last_step: data.retry_step}]);
     }
   });
 
@@ -282,7 +308,7 @@ function addUserMessage(text) {
 
 function addSystemMessage(text, type = "info") {
   const el = document.createElement("div");
-  el.className = "message agent";
+  el.className = type === "draft" ? "message agent draft" : "message agent";
   el.innerHTML = `
     <div style="max-width:820px;margin:0 auto;">
       <div class="msg-agent-header">

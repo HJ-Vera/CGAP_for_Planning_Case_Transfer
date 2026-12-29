@@ -734,3 +734,18 @@ body { display: flex; }
   .input-area { padding: 12px 16px; }
   .welcome-title { font-size: 26px; }
 }
+
+.message.agent.resume-actions { display: flex; flex-direction: column; gap: 8px; }
+.resume-actions button {
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  color: var(--accent-dim);
+  background: var(--card-bg);
+  font: 14px/1.5 var(--font-body);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.resume-actions button:hover { background: var(--accent-light); }
+.message.draft > div > div:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }

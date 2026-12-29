@@ -261,3 +261,5 @@ if __name__ == "__main__":
             print("没有可恢复的运行")
     else:
         result = asyncio.run(main(args.query, resume_run_id=args.resume))
+        if result is None:
+            raise SystemExit(1)

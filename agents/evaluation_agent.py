@@ -8,7 +8,7 @@ import re
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from state import AgentState
+from state import AgentState, case_result_key
 from pipeline import MAX_REVIEW_ITERATIONS
 import config
 from config import TOKEN_LIMITS, PLANNING_KNOWLEDGE_MD
@@ -34,8 +34,8 @@ async def evaluation_agent(state: AgentState) -> AgentState:
         print("⚠️ 差异分析已关闭，使用全球案例总结代替")
         summaries = []
         core_problems = state.get("core_problems", [])
-        for i, (problem_key, cases) in enumerate(state.get("case_results", {}).items()):
-            problem_text = core_problems[i] if i < len(core_problems) else problem_key
+        for i, problem_text in enumerate(core_problems, 1):
+            cases = state.get("case_results", {}).get(case_result_key(i), [])
             if cases and isinstance(cases, list):
                 summary = cases[0].get("global_summary", "")
                 if summary:
@@ -58,17 +58,17 @@ async def evaluation_agent(state: AgentState) -> AgentState:
     )
 
     messages = [SystemMessage(content="你是评审专家"), HumanMessage(content=prompt)]
-    score_patterns = [
-        (r'问题匹配度.*?[:：]\s*(\d+)', 'problem_matching'),
-        (r'信息完整性.*?[:：]\s*(\d+)', 'information_completeness'),
-        (r'逻辑连贯性.*?[:：]\s*(\d+)', 'logical_coherence'),
-        (r'实施可行性.*?[:：]\s*(\d+)', 'implementation_feasibility'),
-    ]
+    dimensions = {
+        "问题匹配度": "problem_matching", "信息完整性": "information_completeness",
+        "逻辑连贯性": "logical_coherence", "实施可行性": "implementation_feasibility",
+    }
+    # 接受整数或模板中的“90/100 - 评语”，不截取小数、百分比或其他分母。
+    score_format = r"[：:]\s*(\d{1,3})(?:[ \t]*/[ \t]*100)?[ \t]*(?=$|[-—–])"
     for attempt in range(3):
         response_text = extract_content(await llm.ainvoke(messages)).strip()
         scores = {}
-        for pattern, key in score_patterns:
-            match = re.search(pattern, response_text)
+        for label, key in dimensions.items():
+            match = re.search(label + r"[ *\t]*" + score_format, response_text, re.MULTILINE)
             if match and 0 <= int(match.group(1)) <= 100:
                 scores[key] = int(match.group(1))
         if len(scores) == 4:

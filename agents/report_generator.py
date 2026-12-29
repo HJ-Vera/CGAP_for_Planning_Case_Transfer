@@ -286,10 +286,7 @@ async def generate_final_report(state: AgentState) -> AgentState:
                     f.write(f"问题{problem_idx}: {case_stats['by_problem'][problem_idx]['total']} 个案例\n")
 
     except Exception as e:
-        import traceback
-        error_details = traceback.format_exc()
         print(f"⚠️ 报告生成异常: {str(e)}")
-        print(f"详细堆栈跟踪:\n{error_details}")
         state["final_report"] = ""
         raise
 

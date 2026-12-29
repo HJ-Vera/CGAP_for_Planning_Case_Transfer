@@ -47,3 +47,92 @@ def test_resumed_entrypoints_deliver_success_or_report_error(monkeypatch, tmp_pa
         assert 'event: done' in events
         if not failure:
             assert '已恢复' in status['result']['final_report']
+
+
+def test_web_resumes_only_explicit_same_name_checkpoint(monkeypatch, tmp_path):
+    import checkpoint
+    from agents import report_generator
+    from fastapi.testclient import TestClient
+    from pipeline import case_query_step_ids
+    from server import app
+
+    monkeypatch.setattr(checkpoint, "CHECKPOINT_DIR", str(tmp_path / "ckpt"))
+    monkeypatch.setattr(report_generator, "OUTPUT_DIR", str(tmp_path))
+
+    class Model:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content="# 已恢复")
+
+    monkeypatch.setattr(report_generator, "get_llm", lambda **kw: Model())
+    for name in ("same-01", "same-02"):
+        ckpt = checkpoint.CheckpointManager(name)
+        state = dict(user_query="同名", target_city="香港", local_context={}, core_problems=[],
+                     rewritten_problems=[], case_results={}, gap_analysis={}, adaptation_plan=name,
+                     evaluation_scores={}, iteration_count=0, is_complete=True, final_report="")
+        for step in ["scenario_deconstruction", *case_query_step_ids(), "gap_analysis", "evaluation"]:
+            ckpt.save(state, step)
+
+    with TestClient(app) as client:
+        choice = client.post("/api/run", json={"query": "同名"})
+        assert choice.status_code == 409
+        assert {r["run_id"] for r in choice.json()["runs"]} == {"same-01", "same-02"}
+        for query, run_id in [("无关", "same-01"), ("同名", "missing")]:
+            assert client.post("/api/run", json={"query": query, "run_id": run_id}).status_code == 404
+        started = client.post("/api/run", json={"query": "同名", "run_id": "same-01"}).json()
+        client.get("/api/stream/" + started["task_id"])
+        status = client.get("/api/status/" + started["task_id"]).json()
+        assert status["result"]["adaptation_plan"] == "same-01"
+        assert status["run_id"] == "same-01"
+
+
+def test_cli_failed_resume_exits_nonzero(monkeypatch, tmp_path):
+    import runpy
+    import sys
+    import checkpoint
+    from agents import report_generator
+    from pipeline import case_query_step_ids
+    monkeypatch.setattr(checkpoint, "CHECKPOINT_DIR", str(tmp_path))
+    ckpt = checkpoint.CheckpointManager("failed-cli")
+    state = dict(user_query="q", local_context={}, core_problems=[], rewritten_problems=[],
+                 case_results={}, gap_analysis={}, adaptation_plan="plan", evaluation_scores={},
+                 iteration_count=0, is_complete=True, final_report="")
+    for step in ["scenario_deconstruction", *case_query_step_ids(), "gap_analysis", "evaluation"]:
+        ckpt.save(state, step)
+
+    class Model:
+        async def ainvoke(self, messages):
+            raise RuntimeError("offline report failure")
+
+    monkeypatch.setattr(report_generator, "get_llm", lambda **kw: Model())
+    monkeypatch.setattr(sys, "argv", ["main.py", "--resume", ckpt.run_id])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("main", run_name="__main__")
+    assert exit_info.value.code == 1
+
+
+def test_web_retry_identifies_failed_parallel_problem(monkeypatch, tmp_path):
+    import checkpoint
+    from agents.case_query_agent import LLMService
+    from fastapi.testclient import TestClient
+    from server import app
+    monkeypatch.setattr(checkpoint, "CHECKPOINT_DIR", str(tmp_path))
+    ckpt = checkpoint.CheckpointManager("interrupted")
+    ckpt.save(dict(user_query="q", target_city="香港", local_context={"matched_area": "香港"},
+                   rewritten_problems=["住房", "交通", "社区"], case_results={}),
+              "scenario_deconstruction")
+
+    async def translate(*args, **kwargs):
+        if "住房" in kwargs["messages"][-1].content:
+            await asyncio.sleep(0.02)
+            raise RuntimeError("translation failure")
+        await asyncio.sleep(2)
+        raise RuntimeError("late failure")
+
+    monkeypatch.setattr(LLMService, "ainvoke", translate)
+    with TestClient(app) as client:
+        task = client.post("/api/run", json={"query": "q"}).json()["task_id"]
+        events = client.get("/api/stream/" + task).text
+        status = client.get("/api/status/" + task).json()
+    assert status["status"] == "error" and "Traceback" not in events
+    assert status["result"]["retry_step"] == "case_query_1"
+    assert status["result"]["resume_run_id"] == ckpt.run_id
