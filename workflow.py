@@ -25,17 +25,17 @@ def set_checkpoint_manager(mgr: CheckpointManager):
     _module_ckpt_manager = mgr
 
 
-def _wrap_with_checkpoint(step_name: str, fn):
+def _wrap_with_checkpoint(step_name: str, fn, step_runner=None):
     """包装 agent 函数，执行后自动保存 checkpoint（支持 sync/async）"""
     async def wrapped(state):
-        result = await fn(state)
+        result = await step_runner(step_name, fn, state) if step_runner else await fn(state)
         if _module_ckpt_manager:
             _module_ckpt_manager.save(result, step_name)
         return result
     return wrapped
 
 
-def build_workflow(ckpt: CheckpointManager = None):
+def build_workflow(ckpt: CheckpointManager = None, *, agents=None, step_runner=None):
     """
     构建 LangGraph 工作流。节点、顺序、并行分组、评审循环全部来自 pipeline.STAGES。
 
@@ -52,10 +52,11 @@ def build_workflow(ckpt: CheckpointManager = None):
         set_checkpoint_manager(ckpt)
 
     workflow = StateGraph(AgentState)
+    agents = agents or {}
 
     def _case_query_node(i: int):
         async def _cq(s):
-            cases = await case_query_agent(s, i)
+            cases = await agents.get("case_query", case_query_agent)(s, i)
             return {"case_results": {case_result_key(i + 1): cases}}
         return _cq
 
@@ -66,11 +67,12 @@ def build_workflow(ckpt: CheckpointManager = None):
         "feedback_loop": feedback_loop,
         "generate_report": generate_final_report,
     }
+    nodes.update({k: v for k, v in agents.items() if k != "case_query"})
     for i, step_id in enumerate(case_query_step_ids()):
         nodes[step_id] = _case_query_node(i)
 
     for step_id in ordered_step_ids():
-        workflow.add_node(step_id, _wrap_with_checkpoint(step_id, nodes[step_id]))
+        workflow.add_node(step_id, _wrap_with_checkpoint(step_id, nodes[step_id], step_runner))
 
     entry = STAGES[0].members[0]
     review = next(s for s in STAGES if s.review)
@@ -80,8 +82,10 @@ def build_workflow(ckpt: CheckpointManager = None):
     workflow.set_entry_point(entry)
     for a, b in edges():
         workflow.add_edge(a, b)
+    workflow.add_node("review_pending", lambda s: {"review_status": "pending", "is_complete": False, "final_report": ""})
+    workflow.add_edge("review_pending", END)
     workflow.add_conditional_edges(
-        evaluation_id, should_continue, {REVIEW_PASSED: final, REVIEW_RETRY: feedback_id},
+        evaluation_id, should_continue, {REVIEW_PASSED: final, REVIEW_RETRY: feedback_id, "review_pending": "review_pending"},
     )
     workflow.add_edge(final, END)
 

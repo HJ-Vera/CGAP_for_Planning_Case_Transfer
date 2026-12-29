@@ -39,7 +39,9 @@ def test_fixed_edges_fan_out_fan_in_and_review_loop_back():
         ("case_query_2", "gap_analysis"),
         ("case_query_3", "gap_analysis"),
         ("gap_analysis", "evaluation"),
-        ("feedback_loop", "evaluation"),
+        ("feedback_loop", "case_query_1"),
+        ("feedback_loop", "case_query_2"),
+        ("feedback_loop", "case_query_3"),
     }
 
 
@@ -52,7 +54,7 @@ def test_exactly_one_review_stage():
 def test_router_stops_review_after_max_iterations():
     from router import should_continue
 
-    assert should_continue({"iteration_count": MAX_REVIEW_ITERATIONS}) == "generate_report"
+    assert should_continue({"iteration_count": MAX_REVIEW_ITERATIONS}) == "review_pending"
     assert should_continue({"iteration_count": MAX_REVIEW_ITERATIONS - 1}) == "feedback_loop"
 
 

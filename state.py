@@ -58,6 +58,7 @@ class AgentState(TypedDict):
     # 评估阶段
     evaluation_scores: Dict
     feedback: str
+    review_status: NotRequired[str]
     iteration_count: int
 
     # 最终输出

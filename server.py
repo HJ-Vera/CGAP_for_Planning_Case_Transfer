@@ -299,99 +299,20 @@ async def _run_workflow_inner(task_id, user_query, msg_queue, task, cancel_event
         msg_queue.put({"type": "status", "agent": "system",
                        "text": f"\U0001f4c1 Run ID: {ckpt.run_id}"})
 
-        await _check_cancelled()
-        if "scenario_deconstruction" not in completed_steps:
-            state = await _run_step_async(
-                task_id, msg_queue, "scenario_deconstruction",
-                lambda: scenario_deconstruction_agent(state), cancel_event,
-                on_done=lambda s: _send_agent_result(
-                    msg_queue, "scenario_deconstruction", "情景解构分析",
-                    s.get("local_context", {}).get("full_response", "")))
-            ckpt.save(state, "scenario_deconstruction")
-        else:
-            msg_queue.put({"type": "step_done", "step_id": "scenario_deconstruction"})
-            msg_queue.put({"type": "status", "agent": "scenario_deconstruction",
-                           "text": "\u23e9 \u60c5\u666f\u89e3\u6784\u5df2\u5b8c\u6210\uff0c\u8df3\u8fc7"})
+        from workflow import build_workflow
 
-        await _check_cancelled()
-        case_step_ids = case_query_step_ids()
-        pending_indices = [i for i, step_id in enumerate(case_step_ids)
-                           if step_id not in completed_steps]
-
-        if pending_indices:
-            msg_queue.put({"type": "status", "agent": "case_query",
-                           "text": f"\U0001f680 \u5e76\u884c\u542f\u52a8 {len(pending_indices)} \u4e2a\u6848\u4f8b\u67e5\u8be2\u667a\u80fd\u4f53..."})
-
-            state_snapshot = dict(state)
-
-            async def _make_case_task(idx: int):
-                step_id = case_step_ids[idx]
-
-                async def _fn():
-                    cases = await case_query_agent(state_snapshot, idx)
-                    return {case_result_key(idx + 1): cases}
-
-                def _on_case_done(r):
-                    cl = r.get(case_result_key(idx + 1), [])
-                    if cl and cl[0].get("global_summary"):
-                        _send_agent_result(msg_queue, step_id,
-                                           f"案例查询 #{idx + 1} — 全球案例总结",
-                                           cl[0]["global_summary"])
-
-                result = await _run_step_async(task_id, msg_queue, step_id, _fn, cancel_event,
-                                                on_done=_on_case_done)
-                return step_id, result
-
-            tasks_results = await asyncio.gather(
-                *[_make_case_task(i) for i in pending_indices]
-            )
-            for step_id, partial_results in tasks_results:
-                state["case_results"] = merge_case_results(state.get("case_results", {}), partial_results)
-                ckpt.save(state, step_id)
-        else:
-            for step_id in case_step_ids:
-                msg_queue.put({"type": "step_done", "step_id": step_id})
-            msg_queue.put({"type": "status", "agent": "case_query",
-                           "text": "\u23e9 \u6240\u6709\u6848\u4f8b\u67e5\u8be2\u5df2\u5b8c\u6210\uff0c\u8df3\u8fc7"})
-
-        msg_queue.put({"type": "status", "agent": "case_query",
-                       "text": f"\u2705 \u6848\u4f8b\u67e5\u8be2\u9636\u6bb5\u5b8c\u6210\uff0c\u5171\u6536\u96c6 "
-                               f"{sum(len(v) for v in state.get('case_results', {}).values())} \u4e2a\u6848\u4f8b"})
-
-        await _check_cancelled()
-        if "gap_analysis" not in completed_steps:
-            state = await _run_step_async(
-                task_id, msg_queue, "gap_analysis",
-                lambda: gap_analysis_agent(state), cancel_event,
-                on_done=lambda s: _send_agent_result(
-                    msg_queue, "gap_analysis", "差异分析 — 适应方案",
-                    s.get("adaptation_plan", "")))
-            ckpt.save(state, "gap_analysis")
-        else:
-            msg_queue.put({"type": "step_done", "step_id": "gap_analysis"})
-            msg_queue.put({"type": "status", "agent": "gap_analysis",
-                           "text": "\u23e9 \u5dee\u5f02\u5206\u6790\u5df2\u5b8c\u6210\uff0c\u8df3\u8fc7"})
-
-        for iteration in range(MAX_REVIEW_ITERATIONS):
+        async def step_runner(step_id, fn, current):
             await _check_cancelled()
-            state = await _run_step_async(task_id, msg_queue, "evaluation",
-                                          lambda: evaluation_agent(state), cancel_event)
-            ckpt.save(state, "evaluation")
+            return await _run_step_async(
+                task_id, msg_queue, step_id, lambda: fn(current), cancel_event)
 
-            decision = should_continue(state)
-            if decision == "generate_report":
-                break
-            msg_queue.put({"type": "status", "agent": "evaluation",
-                           "text": f"\U0001f504 \u65b9\u6848\u9700\u8981\u6539\u8fdb\uff0c\u542f\u52a8\u7b2c {iteration + 1} \u8f6e\u53cd\u9988..."})
-            await _check_cancelled()
-            state = await _run_step_async(task_id, msg_queue, "feedback_loop",
-                                          lambda: feedback_loop(state), cancel_event)
-            ckpt.save(state, "feedback_loop")
-
-        await _check_cancelled()
-        state = await _run_step_async(task_id, msg_queue, "generate_report",
-                                      lambda: generate_final_report(state), cancel_event)
-        ckpt.save(state, "generate_report")
+        state = await build_workflow(ckpt, step_runner=step_runner).ainvoke(state)
+        if state.get("review_status") == "pending":
+            task["status"] = "pending_review"
+            task["result"] = {"adaptation_plan": state.get("adaptation_plan", ""),
+                              "evaluation_scores": state.get("evaluation_scores", {})}
+            msg_queue.put({"type": "status", "agent": "system", "text": "方案待人工复核"})
+            return
 
         task["result"] = {
             "final_report":      state.get("final_report", ""),

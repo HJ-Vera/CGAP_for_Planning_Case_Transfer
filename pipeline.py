@@ -65,5 +65,5 @@ def edges() -> List[Tuple[str, str]]:
                 result.append((a, b))
     for stage in STAGES:
         if stage.review:
-            result.append((stage.members[1], stage.members[0]))
+            result.extend((stage.members[1], step) for step in case_query_step_ids())
     return result

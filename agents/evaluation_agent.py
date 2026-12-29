@@ -58,26 +58,23 @@ async def evaluation_agent(state: AgentState) -> AgentState:
     )
 
     messages = [SystemMessage(content="你是评审专家"), HumanMessage(content=prompt)]
-    response = await llm.ainvoke(messages)
-
-    response_text = extract_content(response).strip()
-    print(f"\n评审结果:\n{response_text}\n")
-
-    # 提取分数（宽松匹配：兼容 markdown 加粗、编号前缀等 LLM 变体）
-    scores = {}
     score_patterns = [
         (r'问题匹配度.*?[:：]\s*(\d+)', 'problem_matching'),
         (r'信息完整性.*?[:：]\s*(\d+)', 'information_completeness'),
         (r'逻辑连贯性.*?[:：]\s*(\d+)', 'logical_coherence'),
-        (r'实施可行性.*?[:：]\s*(\d+)', 'implementation_feasibility')
+        (r'实施可行性.*?[:：]\s*(\d+)', 'implementation_feasibility'),
     ]
-
-    for pattern, key in score_patterns:
-        match = re.search(pattern, response_text)
-        if match:
-            scores[key] = int(match.group(1))
-        else:
-            scores[key] = 70  # 默认分数
+    for attempt in range(3):
+        response_text = extract_content(await llm.ainvoke(messages)).strip()
+        scores = {}
+        for pattern, key in score_patterns:
+            match = re.search(pattern, response_text)
+            if match and 0 <= int(match.group(1)) <= 100:
+                scores[key] = int(match.group(1))
+        if len(scores) == 4:
+            break
+    else:
+        raise RuntimeError("评审评分缺失或越界，三次尝试后仍无法判定")
 
     total_score = sum(scores.values())
     all_passed = all(score >= 60 for score in scores.values())
@@ -113,8 +110,9 @@ async def evaluation_agent(state: AgentState) -> AgentState:
     else:
         state["iteration_count"] = state.get("iteration_count", 0) + 1
         if state["iteration_count"] >= MAX_REVIEW_ITERATIONS:
-            state["is_complete"] = True
-            print("\n⚠️ 已达最大迭代次数,强制生成报告")
+            state["is_complete"] = False
+            state["review_status"] = "pending"
+            print("\n⚠️ 已达最大迭代次数，保留方案待人工复核")
         else:
             state["is_complete"] = False
             print(f"\n🔄 需要改进,启动第 {state['iteration_count']} 轮反馈循环")

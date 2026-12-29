@@ -11,5 +11,5 @@ def should_continue(state: AgentState) -> str:
     if state.get("is_complete", False):
         return REVIEW_PASSED
     if state.get("iteration_count", 0) >= MAX_REVIEW_ITERATIONS:
-        return REVIEW_PASSED
+        return "review_pending"
     return REVIEW_RETRY

@@ -182,6 +182,9 @@ async def main(user_query: str, resume_run_id: str = None):
         try:
             result = await app.ainvoke(initial_state)
 
+            if result.get("review_status") == "pending":
+                print("方案待人工复核，未交付正式报告")
+                return result
             print("\n" + "=" * 60)
             print("📊 最终报告")
             print("=" * 60 + "\n")
