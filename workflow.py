@@ -37,8 +37,10 @@ def build_workflow(ckpt: CheckpointManager = None, *, agents=None, step_runner=N
     案例查询阶段采用 Fan-out / Fan-in 并行模式：
        scenario_deconstruction
             ├─▶ case_query_1 ─┐
-            ├─▶ case_query_2 ─┼─▶ gap_analysis ─▶ evaluation ⇄ feedback_loop ─▶ generate_report
+            ├─▶ case_query_2 ─┼─▶ gap_analysis ─▶ evaluation ─▶ generate_report
             └─▶ case_query_3 ─┘
+
+    评审退回经 feedback_loop 改写查询后重新进入 case_query；达到上限则待复核。
 
     三个节点各自只返回局部状态 {"case_results": {"problem_N": [...]}}，
     由 state.py 中的 merge_case_results reducer 自动合并。

@@ -46,11 +46,8 @@ HYBRID_ALPHA = 0.5         # 混合权重: alpha*BM25 + (1-alpha)*SBERT
 SBERT_MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
 
 # ========================== 实验开关 ==========================
-# runner.py 在运行时改写这些值；agent 必须在函数内用 config.USE_X 读取，
-# 不要在模块顶层 from config import USE_X —— 那样拿到的是导入时的旧值。
-#
-# USE_HYBRID=False 是一个合并消融：检索退化为"仅 BM25 排序"且跳过 LLM 筛选，
-# 两者一起关闭，不是两个独立开关。
+# 这里是默认值；每次实验通过 run_settings 提供独立快照。
+# agent 在运行时用 setting 读取，排序与模型筛选可独立控制。
 USE_LOCAL_ANALYSIS = True
 USE_WEB_SEARCH = True
 USE_HYBRID = True

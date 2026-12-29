@@ -118,16 +118,11 @@ class CheckpointManager:
         return runs
 
     def get_completed_steps(self) -> list:
-        """返回所有已完成步骤名列表（根据目录中存在的 json 文件判断）"""
+        """读取与完整状态一起提交的已完成清单。"""
         progress = self._progress()
         if progress:
             return progress["completed"]
         return ["scenario_deconstruction"] if self.load("scenario_deconstruction") else []
-        steps = []
-        for f in os.listdir(self.run_dir):
-            if f.endswith(".json") and f != "_meta.json":
-                steps.append(f[:-5])
-        return steps
 
     @classmethod
     def find_latest_run(cls, query: str):

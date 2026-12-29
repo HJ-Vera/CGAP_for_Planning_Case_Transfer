@@ -208,7 +208,13 @@ async def main(user_query: str, resume_run_id: str = None):
 
 
 async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
-    return await build_workflow(ckpt, completed_steps=ckpt.get_completed_steps()).ainvoke(saved_state)
+    try:
+        return await build_workflow(ckpt, completed_steps=ckpt.get_completed_steps()).ainvoke(saved_state)
+    except InterruptedError:
+        raise
+    except Exception:
+        traceback.print_exc()
+        return None
 
 
 if __name__ == "__main__":

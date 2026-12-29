@@ -53,7 +53,7 @@ def ordered_step_ids() -> List[str]:
 def edges() -> List[Tuple[str, str]]:
     """
     LangGraph 的固定边。评审阶段的出口是条件边（router.should_continue 决定
-    generate_report 或 feedback_loop），不在此列；feedback_loop 之后回到 evaluation 再评审。
+    generate_report、feedback_loop 或 review_pending），不在此列；反馈后重新检索。
     """
     result = []
     for prev, cur in zip(STAGES, STAGES[1:]):
