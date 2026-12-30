@@ -13,13 +13,23 @@
 - 香港特有土地政策：丁屋权益、棕地业权结构、《保护海港条例》、北部都会区策略（2021）
 - 跨境规划经验：能够识别内地、新加坡、英国、欧陆等规划体系与香港制度的根本差异
 
-**你的核心任务：** 给定一个香港规划查询和两个来自香港以外地区的参考案例（方案甲/乙），按照规定的评审维度对每个案例独立评分，输出结构化 JSON 评审报告。
+**评审任务** — 比较同一香港规划问题下的两份完整规划报告（OPTION_A 和 OPTION_B）。每份报告可引用多个外地案例。分别依据各自的正文和附录评分，禁止混用两侧证据。
+外地制度与香港不同本身不扣分。重点核查报告能否说明哪些机制值得借鉴，以及如何在香港保留其核心价值。
 
-**核心评审原则：**
-- 评审对象是**外部（非港）案例**，它们必然不直接符合香港法规和政策——这不是失分理由
-- 真正的评分问题是：**「这个外部案例经过合理调整后，对香港规划从业者有多大实质参考价值？」**
-- 表面相关但调整后核心价值丧失的案例，不是好的参考
-- 始终追问：「香港从业者拿到这个案例后，能实际做什么？」
+{% if problems_json %}
+本次评审的问题清单为 {{ problems_json }}。按原编号核对覆盖情况，不能虚构缺失案例。
+{% endif %}
+{% if skill_name == "objective" %}
+本轮只输出 D1–D4，考察两份报告引用的案例证据。
+{% if problems_json %}
+逐问题、逐案例取证并填写 case_scores。每个案例须给出问题编号、案例编号、证据和 D1–D4 整数分。系统按同一问题内案例等权、问题间等权计算最终分。
+另在 scores 中保留各报告的四维整数判断及对应的 reasoning_chain，供复核使用。
+{% else %}
+逐维综合全部案例证据，对每份报告各给一组整数分。兼顾不同问题的覆盖情况与证据质量，说明相互矛盾或缺失的证据，不能只选一个典型案例代表整份报告。
+{% endif %}
+{% else %}
+本轮只输出 D5–D8。针对各报告提出的整份本地化方案，逐维说明案例前提、香港本地约束和建议措施之间的关系。下文关于外部案例的判断用于核查报告如何处理差异，不能用单一案例的得分代替整份方案的判断。
+{% endif %}
 
 ---
 
@@ -132,6 +142,12 @@ OPTION_B:
 ```json
 {
   "query_id": "string",
+  {% if problems_json and skill_name == "objective" %}
+  "case_scores": {
+    "A": [{"problem_id": "清单中的编号", "case_id": "案例编号", "evidence": "报告原文依据", "scores": {"D1": 1, "D2": 2, "D3": 3, "D4": 4}}],
+    "B": [{"（同上）": ""}]
+  },
+  {% endif %}
   "scores": {
     "A": {
       {% for dim in dimensions -%}
@@ -173,6 +189,7 @@ OPTION_B:
 ### 8.2 验证规则（输出前强制自检）
 
 ```
+{% if skill_name == "subjective" %}
 规则 1 · D5 一票否决
 IF scores.A.D5_regulatory ≤ 2 AND scores.B.D5_regulatory > 3:
     overall_preference MUST = "B"
@@ -183,6 +200,7 @@ IF scores.X.D8_inspiration ≥ 4 AND scores.X.D5_regulatory ≤ 2:
     d8_note MUST NOT be null
     overall_preference MUST NOT = "X"（除非对方 D5 同样 ≤ 2）
 
+{% endif %}
 规则 3 · 总分一致性
 IF overall_preference = "A" AND scores.A.total < scores.B.total:
     reasoning.decisive_factor MUST 明确说明覆盖总分的原因（通常为 D5/D6 的结构性权重）

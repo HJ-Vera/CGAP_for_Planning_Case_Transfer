@@ -121,3 +121,21 @@ def test_all_excluded_batch_keeps_zero_population_and_reasons(tmp_path):
     assert result["n_comparisons"] == result["n_differences"] == 0
     assert result["exclusions"][0]["reason"] == "no score"
     assert "agreement" not in result
+
+
+@pytest.mark.parametrize("left,right,expected", [
+    ([1, 2, 3], [3, 2, 1], None),
+    ([1, 1, 1], [2, 2, 2], None),
+    ([1, 1, 1], [1, 1, 1], None),
+    ([1, 2, 3], [1, 2, 3], 1.0),
+    ([1, 2, 3, 4], [1, 3, 2, 4], 32 / 35),
+])
+def test_icc_validity_depends_on_variation_and_denominator(left, right, expected):
+    from eval.metrics.agreement import compute_icc
+    data = pd.DataFrame({"llm_diff": left, "human_diff": right})
+    result = compute_icc(data)
+    if expected is None:
+        assert pd.isna(result["icc"]) and pd.isna(result["p_value"])
+        assert result["reason"]
+    else:
+        assert result["icc"] == pytest.approx(expected)

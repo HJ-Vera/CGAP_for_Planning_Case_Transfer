@@ -27,13 +27,19 @@ def test_full_report_comparison_uses_declared_problem_weights():
         n = 0
         def evaluate(self, prompt, response_schema=None):
             self.n += 1
+            assert "两份完整规划报告" in prompt
+            assert "评审对象是**外部（非港）案例**" not in prompt
+            assert "p3" in prompt
+            if self.n == 1:
+                assert "case_scores" in prompt and "问题间等权" in prompt
+            else:
+                assert "整份本地化方案" in prompt and "case_scores" not in prompt
             dims = keys[:4] if self.n == 1 else keys[4:]
             data = {'query_id': 'Q001', 'overall_preference': 'A',
                 'scores': {s: {k: 4 for k in dims} for s in ['A', 'B']},
                 'reasoning_chain': {s: {k[:2]: {'evidence': '报告证据', 'score_rationale': '理由'}
                                        for k in dims} for s in ['A', 'B']}}
             if self.n == 1:
-                assert 'p3' in prompt
                 rows = [{'problem_id': p, 'case_id': str(i), 'evidence': '案例事实',
                          'scores': {f'D{d}': v for d in range(1, 5)}}
                         for p, values in [('p1', [5]), ('p2', [3, 3]), ('p3', [1, 1, 1])]

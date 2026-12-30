@@ -163,3 +163,15 @@ def test_policy_replay_uses_saved_scores_without_another_judge(batch, tmp_path):
     source.write_text(json.dumps(original), encoding="utf-8")
     with pytest.raises(ValueError):
         run_eval.recompute_policy(source)
+
+
+def test_default_judge_compares_whole_reports_without_inventing_case_weights():
+    class ReportJudge(Judge):
+        def evaluate(self, prompt, response_schema=None):
+            assert "两份完整规划报告" in prompt
+            assert "两个来自香港以外地区的参考案例" not in prompt
+            assert "case_scores" not in prompt
+            assert ("综合全部案例证据" if self.n == 0 else "整份本地化方案") in prompt
+            return super().evaluate(prompt, response_schema)
+
+    PairwiseRunner(ReportJudge(), verbose=False).run("Q001", "q", "A报告", "B报告")

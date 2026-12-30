@@ -116,8 +116,15 @@ def compute_icc(diff: pd.DataFrame) -> dict:
     # https://pingouin-stats.org/_modules/pingouin/reliability.html
     data = diff[["llm_diff", "human_diff"]].to_numpy(dtype=float)
     n, k = data.shape
+
+    def undefined(reason):
+        return {"icc": float("nan"), "p_value": float("nan"),
+                "icc_type": "ICC(A,k)", "reason": reason}
+
     if n < 2 or not np.isfinite(data).all():
-        return {"icc": float("nan"), "p_value": float("nan"), "icc_type": "ICC(A,k)"}
+        return undefined("样本不足或含非有限值")
+    if np.all(np.ptp(data, axis=0) == 0):
+        return undefined("两列分差均无样本间变异")
     grand = data.mean()
     row, column = data.mean(axis=1), data.mean(axis=0)
     msr = k * np.sum((row - grand) ** 2) / (n - 1)
@@ -125,7 +132,10 @@ def compute_icc(diff: pd.DataFrame) -> dict:
     residual = data - row[:, None] - column[None, :] + grand
     mse = np.sum(residual ** 2) / ((n - 1) * (k - 1))
     denominator = msr + (msc - mse) / n
-    icc = (msr - mse) / denominator if denominator else float("nan")
+    # 评委均值相同（MSC=0）不代表没有样本间变异。保留可估计的负 ICC。
+    if denominator <= 0:
+        return undefined("ICC(A,k) 分母非正")
+    icc = (msr - mse) / denominator
     f = msr / mse if mse > 0 else float("inf") if msr > 0 else float("nan")
     return {"icc": float(icc), "p_value": float(stats.f.sf(f, n - 1, (n - 1) * (k - 1))),
             "icc_type": "ICC(A,k)"}

@@ -74,17 +74,10 @@ class PairwiseRunner:
             "option_a_content": option_a,
             "option_b_content": option_b,
             "dimensions": skill_config["dimensions"],
+            "skill_name": skill_name,
+            "problems_json": json.dumps(self.problem_ids, ensure_ascii=False) if self.problem_ids else None,
         }
         prompt = self._render_prompt(skill_name, context)
-        if self.problem_ids:
-            prompt += "\n本次对象是完整的多案例报告。问题清单：" + json.dumps(self.problem_ids, ensure_ascii=False)
-            if skill_name == "objective":
-                prompt += ('\n额外输出 case_scores 对象，A/B 各为案例数组。每条包含 problem_id、case_id、evidence，'
-                           '以及 scores 对象（D1、D2、D3、D4 的 1–5 整数）。逐例取证，同一问题内等权，问题间等权。'
-                           '不覆盖的问题不得虚构案例。原有四维 scores 与 reasoning_chain 仍需提供。')
-            else:
-                prompt += '\nD5–D8 必须评价整份本地化方案，并指明案例前提、本地限制和建议措施。'
-
 
         keys = [d["key"] for d in skill_config["dimensions"]]
         for attempt in range(3):
