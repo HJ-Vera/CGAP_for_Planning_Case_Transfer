@@ -16,25 +16,32 @@
 
 示例报告建议在分区论坛中为新移民和独居长者预留席位，提供多语言和线下参与渠道，并在 30 日内书面回应意见。这些[规划建议](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html#adaptation)仍需核实制度依据、资源需求和执行责任。
 
-<br>
-
 **案例迁移的关键，是解释本地条件如何改变原来的做法。**
 
-<details>
-<summary>观看演示与浏览四份中英文示例报告</summary>
+<br>
 
-[![CGAP 视频演示封面，点击前往哔哩哔哩](images/CGAP-封面.jpg)](https://www.bilibili.com/video/BV1Pg546HEGz/)
+## 产品演示与示例报告
 
-| 规划场景 | 中文报告 | English |
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/">
+    <img src="images/CGAP-封面.jpg" width="720" alt="CGAP 运行界面，左侧显示分析进度，右侧展示元朗新田规划报告">
+  </a>
+  <br>
+  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/"><strong>▶ 观看 CGAP 操作演示（哔哩哔哩）</strong></a>
+</p>
+
+<br>
+
+四份报告均可在线阅读，无需安装。建议从深水埗读起，看看如何把外地经验转化为让居民更早参与旧区更新的具体建议。
+
+| 地区 | 规划问题 | 完整报告 |
 | --- | --- | --- |
-| 深水埗 | [旧区有机更新](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html) | [Sham Shui Po](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index_en.html) |
-| 葵青 | [地区规划建议](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html) | [Kwai Tsing](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index_en.html) |
-| 新田 | [科技城发展规划](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html) | [San Tin](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index_en.html) |
-| 流浮山 | [地区规划建议](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html) | [Lau Fau Shan](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow_en.html) |
+| **深水埗** | 旧区重建方案定稿前，居民怎样参与决策？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index_en.html) |
+| **葵青** | 老旧公屋更新时，如何兼顾长者生活和社区就业？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index_en.html) |
+| **新田** | 湿地的生态承载力如何影响科技城的开发规模？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index_en.html) |
+| **流浮山** | 铁路尚未通车，科技园区如何应对通勤压力？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow_en.html) |
 
-也可以直接打开仓库 [example_output/](example_output/) 中的 HTML 文件。
-
-</details>
+下载仓库后，也可以在 [example_output/](example_output/) 中打开对应的 HTML 文件。
 
 
 <br>
