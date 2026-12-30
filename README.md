@@ -1,207 +1,163 @@
-## 写在前面
+# CGAP · 城市规划案例迁移
 
-> “语言的边界就是世界的边界” （Wittgenstein, L.）。本质上，人们对世界的想象会被自己的经历和认知所限制。
+**Contextual Gap Analysis for Planning（CGAP）** 是一个基于 LangGraph 的多智能体规划分析系统。它从香港的规划问题出发，检索其他城市的案例，分析这些做法依赖哪些条件，再根据本地差异提出调整建议。
 
-大多数人对 LLM 的印象仍停留在“聊天机器人”“问答助手”或“搜索增强”。
+[观看演示](https://www.bilibili.com/video/BV1Pg546HEGz/) · [阅读深水埗报告](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html) · [快速开始](#快速开始) · [实验与评估](#实验与评估) · [研究结果](#研究结果)
 
-但在复杂专业场景中，真正困难的问题往往不是“模型的逻辑推理能力”，而是：
+## 从深水埗的一道规划题开始
 
-- 如何组织长上下文中的信息
-- 如何协调多阶段推理过程
-- 如何让模型稳定利用外部证据
-- 如何降低复杂任务中的推理漂移与信息噪声
+> 如果居民只能在重建方案成形后发表意见，把咨询平台搬到线上，能让他们更早参与决策吗？
 
-本项目尝试探索另一种方向：不是单纯依赖更大的模型，而是通过结构化 Workflow与多阶段推理架构，让现有 LLM 在复杂专业任务中具备更稳定的信息整合与分析能力。
+在[深水埗城市更新报告](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html#cases)中，广州的社区更新案例展示了社区规划师如何协助居民及早参与。南非伊丽莎白港的案例则提醒我们，听证会开得多，参与者也可能集中在少数组织中。
 
-我们希望证明：在合理的系统设计下，LLM 不仅可以“回答问题”，也能够参与复杂决策支持与专业分析流程。
+回到深水埗，CGAP 将两地经验转化为三个需要核对的条件。居民能否在方案构思阶段加入讨论？独居长者和新移民能否表达意见？谁来说明建议是否获采纳？
 
-<br> 
+示例报告建议在分区论坛中为新移民和独居长者预留席位，提供多语言和线下参与渠道，并在 30 日内书面回应意见。这些[规划建议](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html#adaptation)仍需核实制度依据、资源需求和执行责任。
 
-## 项目简介
+**案例迁移的关键，是解释本地条件如何改变原来的做法。**
 
-### **CGAP** 是一个面向城市规划案例迁移的结构化推理系统。
+<details>
+<summary>观看演示与浏览四份中英文示例报告</summary>
 
-该系统尝试解决：
+[![CGAP 视频演示封面，点击前往哔哩哔哩](images/CGAP-封面.jpg)](https://www.bilibili.com/video/BV1Pg546HEGz/)
 
-> “国际成功经验如何在不同城市背景下进行可迁移性分析与本地化适配”
+| 规划场景 | 中文报告 | English |
+| --- | --- | --- |
+| 深水埗 | [旧区有机更新](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html) | [Sham Shui Po](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index_en.html) |
+| 葵青 | [地区规划建议](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html) | [Kwai Tsing](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index_en.html) |
+| 新田 | [科技城发展规划](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html) | [San Tin](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index_en.html) |
+| 流浮山 | [地区规划建议](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html) | [Lau Fau Shan](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow_en.html) |
 
-这一问题。
+也可以直接打开仓库 [example_output/](example_output/) 中的 HTML 文件。
 
-与传统 RAG 或普通 Agent Workflow 不同，CGAP 将规划案例学习拆解为：
+</details>
 
-- Context Modeling（情景建模） 
-- Case Retrieval（案例检索）   
-- Gap Analysis（差异对比）
-    
-三个显式推理阶段。
+## 工作流
 
-系统通过中间状态（Intermediate Representations）组织信息流，而非直接依赖单次上下文推理，从而提高复杂规划任务中的证据整合能力与上下文稳定性。
+![CGAP 工作流。情境建模后并行检索案例，对照前提差异，评审通过后交付报告，退回后重新检索。](images/CGAP_Workflow.png)
 
-### Research Motivation
+固定工作流将一次查询拆成三个核心问题，分别检索案例。每个阶段把下一步需要的材料写入 [AgentState](state.py)，保留问题与案例的对应关系。
 
-当前大多数 RAG 或 Agent 系统将检索结果直接拼接到上下文窗口中，要求模型隐式完成信息筛选、冲突消解与约束推理。
+| 推理阶段 | 系统做什么 | 留下哪些可检查的材料 |
+| --- | --- | --- |
+| 情境建模 | 结合香港区域数据、规划资料和公众意见，识别矛盾并改写检索词 | 本地情境、核心问题、检索词 |
+| 案例检索 | 并行搜索中英文网页与学术资料，用 RRF 融合 BM25 和 Sentence-BERT 排名，再筛选案例、补查缺项 | 来源、城市、时间、问题、做法、成效、前提与局限 |
+| 前提差异分析 | 逐问题对照外地做法与本地条件，找出需要补足的前提和替代路径 | 分问题的差异分析、综合适配方案 |
 
-在复杂城市规划任务中，这种方式容易导致：
+**评审决定是否返工。** 内部评审检查问题匹配、信息完整、逻辑连贯和实施可行性。评分格式异常时，只重试评审。方案未通过时，保留本地情境，改写检索词，重新检索并分析。三轮仍未通过的草稿进入 `pending_review`，供人工复核。
 
-- 上下文噪声累积
-- 注意力稀释
-- 证据利用不稳定
-- 推理过程缺乏可控性
+**断点记录本轮已完成的工作。** 例如，第 3、1 个问题先完成，第 2 个问题中断。恢复时只补跑第 2 路，并按问题编号合并三路结果。若方案已被退回，下一轮使用改写后的检索词。
 
-CGAP 尝试通过 Structured Intermediate States 与 Multi-Stage Reasoning Workflow 显式组织信息流，使复杂规划任务从隐式上下文推理转变为显式结构化推理过程。
+## 快速开始
 
-<br> 
+只想看成果，可以先打开[示例报告](example_output/)。要运行代码，请从仓库根目录执行以下命令。这里以 Windows PowerShell 为例。
 
-## CGAP Workflow（推理流程）
+### 1. 准备环境
 
----
-<div align="center">
-  <img src="images/CGAP_Workflow.png" alt="CGAP 工作流程图" width="850">
-</div>  
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
+在仓库根目录新建本地 `.env` 文件。默认工作流使用 DeepSeek 调用语言模型，使用 Serper 搜索网页。
 
----
+```dotenv
+DEEPSEEK_API_KEY=替换为你的密钥
+SERPER_API_KEY=替换为你的密钥
+```
 
-> CGAP 将复杂规划推理拆解为多个结构化阶段, 通过显式信息组织减少上下文噪声与隐式推理负担。
-  <br> 
+仓库已包含[香港区域数据、规划资料和地图](data/)。首次使用混合检索需要加载 Sentence-BERT，可先运行 `python download.py` 下载到 `models/`。完整分析和模型评估会访问外部服务，可能产生费用。
 
-## Demo
+### 2. 运行一次分析
 
----
-<div align="center">
-<a href="https://www.bilibili.com/video/BV1Pg546HEGz/?share_source=copy_web&vd_source=8d66fcdf3a22a4934fc87bf172984607">
-  <img src="images/CGAP-封面.jpg" alt="观看视频" width="800">
-</a>
-</div> 
+```powershell
+python main.py --query "深水埗城市更新案例研究"
+```
 
----
+命令行会打印本次运行的 `Run ID`。正常完成后，在 `output/` 查看 `final_report_*.md` 和案例附录。中断后，先用 `python main.py --list-runs` 查看记录，再用 `python main.py --resume <run_id>` 指定要继续的任务。
 
-> 💡 **观看提示**：如果点击图片后提示“视频不见了”，请使用**下方链接**。
-> 
-> 🎬 **备用直链**：【CGAP-Demo】 https://www.bilibili.com/video/BV1Pg546HEGz/?share_source=copy_web&vd_source=8d66fcdf3a22a4934fc87bf172984607
-<br>
+也可以运行 `python server.py`，在本机打开 [http://localhost:8000](http://localhost:8000)。网页和命令行共用固定工作流。同名问题有多个未完成任务时，网页会列出运行编号供选择。
 
-## 项目结构
+### 3. 离线检查
 
-系统由五个层次构成：**Orchestration Layer**、**Core Reasoning Stages**、**Infrastructure Services / Reasoning Utilities**、**Evaluation Framework**、**Knowledge & Runtime Layer**。
+安装项目依赖后，可以直接运行测试，无需先生成报告或配置付费模型密钥。提交 `4cec764` 在 Python 3.14 环境下通过了 156 项测试，运行时有 3 条依赖警告。
 
-### Structured Intermediate States
+```powershell
+python -m pip install pytest
+python -m pytest -q
+```
 
-CGAP 的核心设计并非依赖单次长上下文推理，而是通过显式中间状态逐步组织信息。每个推理阶段都会生成结构化状态对象，并仅向后续阶段传递任务相关的信息子集。这种设计将部分推理负担从模型内部隐式注意力机制转移到外部工作流结构，从而提高复杂任务中的信息组织能力与证据可控性。
+## 实验与评估
 
-这种设计使系统能够：
+回到深水埗的例子，找到居民参与旧区更新的先例后，还要回答一个本地问题。怎样才能让独居长者和新移民在方案成形前就参与讨论？
 
-- 显式管理推理过程
-- 控制信息传播路径
-- 降低长上下文注意力稀释
-- 提高复杂任务中的证据利用率
+研究由此追问，**当模型都能查阅外地案例时，逐项对照案例的实施前提与香港的本地条件，能否带来更有用的建议？**
 
-<br> 
+### 如何比较三种方法？
 
-### Orchestration Layer
+针对同一个香港规划问题，研究将 CGAP 生成的报告分别与两种方法的报告配对。
 
-系统提供两种编排范式，共享同一套推理基础设施：
+| 方法 | 如何形成规划建议 |
+| --- | --- |
+| 单模型直接生成 | 模型只接收原始问题，依据已有知识直接撰写报告。 |
+| Plan-and-Execute | 智能体自主拆解任务、调用工具并按需调整计划。可用的检索工具和信息来源与 CGAP 相同。 |
+| CGAP | 先梳理本地约束，再检索外地案例、还原其实施前提，逐项对照差异后提出调整建议。 |
 
-- **Workflow 模式**（`main.py` + `workflow.py`）：固定推理流水线，各阶段按预定义顺序执行，支持并行分支和条件路由。系统的主要运行模式。
-- **Plan-Execute 模式**（`main_pe.py` + `plan_execute/`）：LLM 先生成任务计划，再由子阶段逐步执行，适合需要灵活任务分解的场景。
-- **全局状态**（`state.py`）：`AgentState` 作为唯一状态对象贯穿整个推理过程，通过 Reducer 机制处理并行分支的状态合并。
-- **断点恢复**（`checkpoint.py`）：每个阶段完成后自动持久化状态，支持从任意已完成步骤恢复运行。
+第一组比较考察引入外部证据和结构化分析的整体效果。第二组比较中，双方能使用相同的工具，区别在于如何组织和使用证据。研究还设计了三组消融实验，每次移除一个核心环节，观察报告质量如何变化。
 
-<br> 
+### 如何判断一个案例值得借鉴？
 
-### Core Reasoning Stages
+研究从香港政府部门及立法文件记载的 **21 个真实规划案例**中提取核心争议、政策约束、审批决定及其理由，据此建立八维量表。
 
-CGAP 将城市规划案例迁移拆解为多个显式推理阶段，通过中间状态逐步组织上下文信息，而非依赖单次长上下文生成。
+| 评估问题 | 评分维度 | 判断依据 |
+| --- | --- | --- |
+| 案例是否可比？ | D1 检索精准度、D2 空间相似性 | 两地面对的规划问题是否相近？开发密度、用地和地形是否可比？ |
+| 证据是否可靠？ | D3 来源可靠性、D4 时效性 | 做法和成效有何出处？当时的政策条件今天是否仍然成立？ |
+| 是否适合香港？ | D5 法规兼容性、D6 本地情境契合度 | 现行制度允许怎样调整？方案是否回应了本地特有的约束？ |
+| 有何实践价值？ | D7 实施可行性、D8 启发价值 | 土地权属、审批和基建时序能否配合？案例有何新意？ |
 
-<div align="center"> 
-    
-| 阶段 | 作用 | 核心输出 |
-|------|------|----------|
-| **Context Modeling** | 将规划问题转换为结构化约束表示 | Context State |
-| **Case Retrieval** | 检索具有结构相似性的全球案例 | Retrieved Cases |
-| **Gap Analysis** | 分析案例前提条件与本地环境差异 | Adaptation Strategies |
-| **Evaluation & Feedback** | 评估结果质量并触发迭代修正 | Refined State |
-| **Report Generation** | 生成结构化规划报告 | Final Report |
+模型评委同时阅读原始问题、背景资料和两份匿名报告，按同一量表逐维评分并说明理由。具有城市规划背景的研究者独立评分。研究逐维计算 CGAP 与对照方法的分差，用分差的正负判断双方是否选中同一份报告，再看双方对差距大小的判断是否一致。
 
-</div>  
+## 研究结果
 
-**主要功能**：
-- Context Modeling ： 加载本地数据，模糊匹配查询区域，执行统计分析与可视化，搜索公众意见，提取核心规划问题并改写为案例检索词。
-- Case Retrieval： 多源并行搜索（网页 + 学术文献），BM25 + Sentence-BERT 混合检索排序，LLM 筛选最佳案例，Gap-Driven 深度研究自动补全案例的结构化信息。
-- Gap Analysis： 逐问题对比全球案例与本地约束条件，结合本地规划法规生成本地化改造方案。
-- Evaluation： 四维评分（问题匹配 / 信息完整 / 逻辑连贯 / 实施可行），未通过时自动分析反馈、生成新检索方向，触发重新检索（最多 3 轮迭代）。
-- Report Generation： 整合所有案例分析与适配方案，生成结构化规划报告，附详细案例附录。
+### 两组对照中，CGAP 的优势体现在哪里？
 
-<br> 
+在两组配对评估中，CGAP 的八项平均分均高于对应的对照方法。**与直接生成相比，差距最大的是本地情境契合度（D6）**，CGAP 得到 4.7 分，直接生成得到 1.8 分。直接生成的报告常能提出方向合理的建议，却较少说明香港的土地制度、法定规划程序或基建时序会怎样改变这些做法。
 
-### Infrastructure Services
+**与 Plan-and-Execute 相比，差距最大的是启发价值（D8）**，两者分别得到 4.1 分和 2.7 分。双方都能查阅外部资料，CGAP 进一步梳理外地做法依赖的条件，因而更容易指出哪些机制值得引入香港、哪些环节需要调整。
 
-为推理阶段提供统一的外部服务抽象：
+![两组配对评估的八维平均分。左图对比 CGAP 与直接生成，右图对比 CGAP 与 Plan-and-Execute。](images/pre_result.png)
 
-- **LLM Service**（`services/llm_service.py`）：异步调用，内置重试与超时控制，支持多供应商切换。
-- **Search Service**（`services/search_service.py`）：网页搜索与学术文献检索（Semantic Scholar / Google Scholar / ArXiv），指数退避与速率限制。
-- **Fetch Service**（`services/fetch_service.py` + `tools/web_fetcher.py`）：网页内容抓取与 PDF 文本提取。
+### 哪些环节影响本地适配？
 
-<br> 
+三组消融实验中，**本地情境契合度（D6）都是降幅最大的一项**。其中，省略情境建模的影响最明显，连检索到的案例也更容易偏离原问题。
 
-### Reasoning Utilities
+| 相对完整流程的改动 | D6 平均分变化 | 其他受影响的维度 |
+| --- | --- | --- |
+| 省略情境建模，直接用原始问题检索 | 下降 **1.1** 分 | 检索精准度下降 0.4 分 |
+| 将混合检索替换为 BM25 关键词检索 | 下降 **0.8** 分 | 启发价值下降 0.7 分 |
+| 省略前提差异分析 | 下降 **0.8** 分 | 法规兼容性下降 0.6 分，来源可靠性下降 0.3 分 |
 
-支撑推理过程的核心算法与工具：
+情境建模决定要寻找什么样的先例，混合检索拓宽可供比较的案例来源，前提差异分析则解释这些做法在香港需要怎样调整。即使找到了来源可靠的案例，仍要判断支撑它的制度和实施条件能否在本地成立。
 
-- **Hybrid Retrieval**（`tools/retrieval.py` + `tools/HybridRetriever.py`）：BM25 关键词匹配 + Sentence-BERT 语义相似度，通过 Reciprocal Rank Fusion 融合排序，支持中英文分词。
-- **Deep Research**（`tools/deep_research.py`）：Gap-Driven Iterative Search 算法，自动提取案例的 7 个结构化字段（城市 / 时间 / 问题 / 方案 / 成效 / 前提 / 局限），迭代搜索补全缺失信息。
-- **Data Analysis**（`tools/data_loader.py` + `tools/data_analysis.py`）：数据加载与统计分析，聚类分析、PCA 降维、地图可视化。
-- **Prompt Management**（`prompts/`）：所有 Prompt 模板从代码中解耦为独立文本文件，支持变量注入，按推理阶段和工具分目录组织。
+### 模型和人工能否选出同一份报告？
 
-<br> 
+研究者和模型分别对 **40 组报告**的 8 个维度打分。在这 320 次配对判断中，模型与人工的偏好方向一致率为 **74.4%**。双方对分差的排序呈中等相关（Spearman ρ = 0.424）。
 
-### Evaluation Framework
+![人机评分的一致性。表中列出分差的秩相关、偏好方向一致率、组内相关系数及其 95% 置信区间。](images/Aggregate%20Agreement%20between%20LLM%20and%20Human%20Evaluation.jpg)
 
-系统可信度的核心来源。大多数 Agent 项目只有 demo，CGAP 提供了完整的实验与评估体系：
+以来源可靠性（D3）为例，双方对分差的排序较为一致（ρ = 0.783）。到了本地情境契合度（D6），双方有 **85.71%** 的判断倾向同一份报告，分差排序的相关性却很弱（ρ = 0.133）。因此，模型评分适合用来初筛报告。至于一项建议在多大程度上回应了本地约束，仍需规划专业人员结合具体情境判断。
 
-- **Ablation Framework**（`experiments/`）：通过 Feature Flags 控制各组件开关（本地分析 / 网页搜索 / 混合检索 / 差异分析），支持批量运行和结果收集。
-- **Automated Evaluation**（`eval/`）：LLM-as-a-Judge 机制，对比 Workflow 输出与单 LLM 基线，支持成对比较和多维度评分，评估结果按组分目录存储。
+## 源码导航
 
-<br> 
+| 入口 | 用途 |
+| --- | --- |
+| [main.py](main.py) · [workflow.py](workflow.py) · [pipeline.py](pipeline.py) | 固定工作流、并行节点与反馈路由 |
+| [main_pe.py](main_pe.py) · [plan_execute/](plan_execute/) | Plan-and-Execute 对照方法，使用独立的 `PlanExecuteState` |
+| [agents/](agents/) · [prompts/](prompts/) | 规划推理阶段与提示模板 |
+| [services/](services/) · [tools/](tools/) | 模型调用、搜索、网页抓取、混合检索与数据分析 |
+| [experiments/](experiments/) · [eval/](eval/) | 实验运行、成对评估、偏好规则与人机统计 |
+| [tests/](tests/) | 离线回归测试 |
 
-### Knowledge & Runtime Layer
-
-- **Knowledge Base**（`data/`）：香港区域数据表、规划情景知识库和 GeoJSON 地图文件，作为本地知识源。
-- **Runtime Output**（`output/`）：运行时生成，包含断点快照、规划报告、案例摘要和综合分析报告。
-- **Model Cache**（`models/`）：本地缓存的 Sentence-BERT 嵌入模型，用于混合检索的语义编码。
-
-<br> 
-
-## 初步结果
-
----
-<div align="center">
-  <img src="images/pre_result.png" alt="CGAP 工作流程图" width="980">
-</div>  
-
----
-
-> 💡
-> 在多个真实城市规划场景上的初步实验表明，CGAP 在检索质量、上下文一致性、可实施性与本地化适配等维度上均优于基线方法。
-> 结果表明，复杂任务中的性能不仅取决于模型能力，也与信息组织方式和推理流程结构密切相关。
-<br> 
-
-<div align="center">
-  <img src="images/Aggregate Agreement between LLM and Human Evaluation.jpg" alt="CGAP 工作流程图" width="600">
-</div>  
-
----
-
-> 💡
-> LLM 与人工评分的 Spearman ρ=0.424（p<0.001），方向一致率 74.4%，表明 LLM 能较稳定识别优劣，但在主观维度上的差异幅度校准仍有限；结果支持在复杂任务中优先采用配对比较而非绝对评分
-
-<br> 
-
-## 示例报告
-
-- **Sham Shui Po Regeneration Plan** [[中文版]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html) | [[English Version]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index_en.html)
-- **Kwai Tsing Planning Proposal** [[中文版]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html) | [[English Version]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index_en.html)
-- **SanTin Development Plan** [[中文版]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html) | [[English Version]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index_en.html)
-- **Lau Fau Shan Planning Proposal** [[中文版]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html) | [[English Version]](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow_en.html)
-
-
+[MIT License](LICENSE)
