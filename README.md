@@ -91,6 +91,10 @@
 
 只想看成果，可以先打开[示例报告](example_output/)。要运行代码，请从仓库根目录执行以下命令。这里以 Windows PowerShell 为例。
 
+
+<details>
+  <summary>点这里展开</summary>
+
 ### 1. 准备环境
 
 ```powershell
@@ -108,7 +112,9 @@ SERPER_API_KEY=替换为你的密钥
 
 仓库已包含[香港区域数据、规划资料和地图](data/)。首次使用混合检索需要加载 Sentence-BERT，可先运行 `python download.py` 下载到 `models/`。完整分析和模型评估会访问外部服务，可能产生费用。
 
+
 ### 2. 运行一次分析
+
 
 ```powershell
 python main.py --query "深水埗城市更新案例研究"
@@ -118,7 +124,9 @@ python main.py --query "深水埗城市更新案例研究"
 
 也可以运行 `python server.py`，在本机打开 [http://localhost:8000](http://localhost:8000)。网页和命令行共用固定工作流。同名问题有多个未完成任务时，网页会列出运行编号供选择。
 
+
 ### 3. 离线检查
+
 
 安装项目依赖后，可以直接运行测试，无需先生成报告或配置付费模型密钥。提交 `4cec764` 在 Python 3.14 环境下通过了 156 项测试，运行时有 3 条依赖警告。
 
@@ -126,6 +134,8 @@ python main.py --query "深水埗城市更新案例研究"
 python -m pip install pytest
 python -m pytest -q
 ```
+
+</details>
 
 <br>
 
