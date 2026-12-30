@@ -21,6 +21,47 @@
 <br>
 
 ## 产品演示与示例报告
+---
+
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/"><img src="images/cgap-demo.webp" width="75%" alt="CGAP 新田规划实录节选，情景解构、案例检索、差异分析、评估与报告生成"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/"><strong>▶ Watch Full Demo</strong></a> &nbsp;·&nbsp; Bilibili
+</p>
+
+<br>
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html"><img src="images/sham-shui-po.jpg" alt="深水埗规划报告预览，点击阅读中文版" width="100%"></a><br>
+      <strong>深水埗 · 旧区更新与公众参与</strong><br>
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html">中文版</a> &nbsp;·&nbsp; <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index_en.html">English</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html"><img src="images/kwai-tsing.jpg" alt="葵青规划报告预览，点击阅读中文版" width="100%"></a><br>
+      <strong>葵青 · 适老生活与社区经济</strong><br>
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html">中文版</a> &nbsp;·&nbsp; <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index_en.html">English</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html"><img src="images/san-tin.jpg" alt="新田规划报告预览，点击阅读中文版" width="100%"></a><br>
+      <strong>新田 · 湿地保护与科技发展</strong><br>
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html">中文版</a> &nbsp;·&nbsp; <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index_en.html">English</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html"><img src="images/lau-fau-shan.jpg" alt="流浮山规划报告预览，点击阅读中文版" width="100%"></a><br>
+      <strong>流浮山 · 创科产业与职住平衡</strong><br>
+      <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html">中文版</a> &nbsp;·&nbsp; <a href="https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow_en.html">English</a>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><a href="example_output/">浏览报告源文件</a></p>
+
 
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1Pg546HEGz/">
