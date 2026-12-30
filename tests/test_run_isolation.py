@@ -102,3 +102,21 @@ def test_run_records_code_and_data_versions(monkeypatch, tmp_path):
     second = runner.run_single_experiment(*args)
     assert first["code_version"] and first["code_version"] == second["code_version"]
     assert first["data_version"] != second["data_version"]
+
+
+def test_generation_model_is_recorded_per_run_without_client_secrets(monkeypatch, tmp_path):
+    import json
+    import llm
+    from experiments import runner
+
+    monkeypatch.setattr(runner, "RESULTS_DIR", str(tmp_path))
+    for attr, name in [("model_name", "offline-a"), ("model", "offline-b")]:
+        client = SimpleNamespace(**{attr: name}, api_key="not-for-metadata",
+                                 invoke=lambda messages: SimpleNamespace(content="# delivered"))
+        monkeypatch.setattr(llm, "ChatOpenAI", lambda **kwargs: client)
+        run = runner.run_single_experiment("baseline", {"mode": "single_llm"}, "q", 0)
+        directory = Path(run["run_dir"])
+        for path in (directory / "meta.json", directory.parent.parent / "meta.json"):
+            text = path.read_text(encoding="utf-8")
+            assert "not-for-metadata" not in text
+            assert json.loads(text)["report_model"] == {"llm_type": "default", "model_name": name}

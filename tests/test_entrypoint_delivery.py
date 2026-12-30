@@ -6,7 +6,7 @@ import pytest
 
 @pytest.mark.parametrize('entrypoint', ['cli', 'web'])
 @pytest.mark.parametrize('failure', [False, True])
-def test_resumed_entrypoints_deliver_success_or_report_error(monkeypatch, tmp_path, entrypoint, failure):
+def test_resumed_entrypoints_deliver_success_or_report_error(monkeypatch, tmp_path, entrypoint, failure, capsys):
     import checkpoint
     import config
     from agents import report_generator
@@ -36,6 +36,8 @@ def test_resumed_entrypoints_deliver_success_or_report_error(monkeypatch, tmp_pa
             assert result is None
         else:
             assert '已恢复' in result['final_report']
+            assert result["final_report"] in capsys.readouterr().out
+            assert (tmp_path / "planning_report.md").read_text(encoding="utf-8") == result["final_report"]
     else:
         from fastapi.testclient import TestClient
         from server import app
@@ -136,3 +138,60 @@ def test_web_retry_identifies_failed_parallel_problem(monkeypatch, tmp_path):
     assert status["status"] == "error" and "Traceback" not in events
     assert status["result"]["retry_step"] == "case_query_1"
     assert status["result"]["resume_run_id"] == ckpt.run_id
+
+
+def test_pending_draft_does_not_block_another_run_for_same_query(monkeypatch, tmp_path):
+    import checkpoint
+    from agents import report_generator
+    from fastapi.testclient import TestClient
+    from pipeline import case_query_step_ids
+    from server import app
+
+    monkeypatch.setattr(checkpoint, "CHECKPOINT_DIR", str(tmp_path / "checkpoints"))
+    monkeypatch.setattr(report_generator, "OUTPUT_DIR", str(tmp_path))
+
+    class Model:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content="# 新报告")
+
+    monkeypatch.setattr(report_generator, "get_llm", lambda **kw: Model())
+    for name, approved in [("draft", False), ("interrupted", True)]:
+        ckpt = checkpoint.CheckpointManager(name)
+        state = dict(user_query="同一问题", target_city="香港", local_context={}, core_problems=[],
+                     rewritten_problems=[], case_results={}, gap_analysis={}, adaptation_plan=name,
+                     evaluation_scores={}, iteration_count=0 if approved else 3,
+                     is_complete=approved, final_report="")
+        for step in ["scenario_deconstruction", *case_query_step_ids(), "gap_analysis", "evaluation"]:
+            ckpt.save(state, step)
+
+    with TestClient(app) as client:
+        response = client.post("/api/run", json={"query": "同一问题"})
+        assert response.status_code == 200
+        assert response.json()["run_id"] == "interrupted"
+        client.get("/api/stream/" + response.json()["task_id"])
+        assert client.post("/api/run", json={"query": "同一问题", "run_id": "draft"}).status_code == 404
+    assert checkpoint.CheckpointManager("draft").load_latest()[1]["adaptation_plan"] == "draft"
+
+
+def test_resumed_cli_pending_exit_preserves_last_delivery(monkeypatch, tmp_path, capsys):
+    import runpy
+    import sys
+    import checkpoint
+    import config
+    from pipeline import case_query_step_ids
+
+    monkeypatch.setattr(checkpoint, "CHECKPOINT_DIR", str(tmp_path / "checkpoints"))
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+    last = tmp_path / "planning_report.md"
+    last.write_text("previous", encoding="utf-8")
+    ckpt = checkpoint.CheckpointManager("pending-cli")
+    state = dict(user_query="q", case_results={}, review_status="pending", is_complete=False,
+                 iteration_count=3, adaptation_plan="draft", final_report="")
+    for step in ["scenario_deconstruction", *case_query_step_ids(), "gap_analysis", "evaluation"]:
+        ckpt.save(state, step)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--resume", ckpt.run_id])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("main", run_name="__main__")
+    assert exit_info.value.code == 2
+    assert "待人工复核" in capsys.readouterr().out
+    assert last.read_text(encoding="utf-8") == "previous"

@@ -8,7 +8,7 @@ import pytest
 
 
 @pytest.mark.parametrize("mode", ["workflow", "plan_execute"])
-@pytest.mark.parametrize("outcome", ["exception", "cancelled", "blank", "write_error", "success"])
+@pytest.mark.parametrize("outcome", ["exception", "cancelled", "blank", "nontext", "write_error", "success"])
 def test_report_generation_propagates_failure(monkeypatch, tmp_path, mode, outcome):
     from agents import report_generator
     from plan_execute import pe_report
@@ -19,6 +19,8 @@ def test_report_generation_propagates_failure(monkeypatch, tmp_path, mode, outco
                 raise RuntimeError("controlled generation failure")
             if outcome == "cancelled":
                 raise InterruptedError("cancelled by user")
+            if outcome == "nontext":
+                return SimpleNamespace(content=[{"type": "thinking", "text": "draft reasoning"}])
             return SimpleNamespace(content="   \n" if outcome == "blank" else "# 香港规划报告\n\n有效案例。")
 
         async def ainvoke(self, messages):
@@ -203,3 +205,57 @@ def test_experiment_cli_signals_failed_delivery(monkeypatch, tmp_path, capsys):
         runpy.run_path(str(Path(experiments.__file__).with_name("runner.py")), run_name="__main__")
     assert exc.value.code == 1
     assert "error" in capsys.readouterr().out
+
+
+def test_baseline_blocks_deliver_plain_text_to_evaluation(monkeypatch, tmp_path):
+    from experiments import runner
+    from eval import run_eval
+    from langchain_core.messages import AIMessage
+
+    monkeypatch.setattr(runner, "RESULTS_DIR", str(tmp_path))
+    monkeypatch.setattr(run_eval, "EXPERIMENTS_DIR", tmp_path)
+    response = AIMessage(content=[{"type": "text", "text": "住房"}, {"type": "text", "text": "交通"}])
+    monkeypatch.setattr(runner, "get_llm", lambda **kw: SimpleNamespace(invoke=lambda messages: response))
+    result = runner.run_single_experiment("baseline", {"mode": "single_llm"}, "香港更新", 0)
+    assert result["status"] == "success"
+    assert run_eval.load_case_content("baseline", "香港更新", 0) == "住房 交通"
+
+
+@pytest.mark.parametrize("content", [None, [], [{"type": "tool_call", "name": "search"}],
+                                     [{"type": "thinking", "text": "internal"}]])
+def test_non_text_baseline_cannot_be_published(monkeypatch, tmp_path, content):
+    from experiments import runner
+    monkeypatch.setattr(runner, "RESULTS_DIR", str(tmp_path))
+    monkeypatch.setattr(runner, "get_llm", lambda **kw: SimpleNamespace(
+        invoke=lambda messages: SimpleNamespace(content=content)))
+    result = runner.run_single_experiment("baseline", {"mode": "single_llm"}, "q", 0)
+    assert result["status"] == "error"
+    assert not (Path(result["run_dir"]) / "final_report.md").exists()
+
+
+@pytest.mark.parametrize("mode", ["workflow", "plan_execute"])
+def test_experiment_records_original_failure(monkeypatch, tmp_path, mode):
+    import json
+    import llm
+    from agents import scenario_agent
+    from experiments import runner
+
+    data = tmp_path / "local.csv"
+    data.write_text("area,value\nhk,1\n", encoding="utf-8")
+    monkeypatch.setattr(scenario_agent, "HONGKONG_DATA_FILE", str(data))
+    # Windows 沙箱内深层的断点目录可能超过传统的 260 字符路径限制。
+    import os
+    base = str(tmp_path)
+    if os.name == "nt" and not base.startswith("\\\\?\\"):
+        base = "\\\\?\\" + base
+    monkeypatch.setattr(runner, "RESULTS_DIR", base)
+
+    def unavailable(**kwargs):
+        raise ValueError("offline client configuration failure")
+
+    monkeypatch.setattr(llm, "ChatOpenAI", unavailable)
+    run = runner.run_single_experiment(mode, {"mode": mode}, "q", 0)
+    saved = json.loads((Path(run["run_dir"]) / "meta.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "error"
+    assert "offline client configuration failure" in saved["error"]
+    assert "ValueError: offline client configuration failure" in saved["traceback"]

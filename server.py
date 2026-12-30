@@ -146,7 +146,7 @@ async def start_run(request: Request):
     from checkpoint import CheckpointManager
     requested = body.get("run_id") or body.get("resume_run_id")
     candidates = [r for r in CheckpointManager.list_runs()
-                  if r.get("user_query") == user_query and r.get("last_step") != "generate_report"]
+                  if r.get("user_query") == user_query]
     if requested:
         candidates = [r for r in candidates if r["run_id"] == requested]
         if not candidates:

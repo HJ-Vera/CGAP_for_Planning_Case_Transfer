@@ -26,7 +26,7 @@ def generate_report(state: PlanExecuteState) -> PlanExecuteState:
     print("📄 生成最终报告")
     print("=" * 60)
 
-    llm = get_llm(max_tokens=30000)
+    llm = get_llm(max_tokens=30000, for_report=True)
 
     completed = state.get("completed_results", {})
     local_context = state.get("local_context", {})
@@ -114,7 +114,7 @@ def generate_report(state: PlanExecuteState) -> PlanExecuteState:
             HumanMessage(content=prompt),
         ])
 
-        main_report = require_report(extract_content(response) if response else None)
+        main_report = require_report(extract_content(response, text_only=True))
         print(f"  ✅ 主报告生成完成: {len(main_report)} 字符")
 
         # ── 拼接附录 ──

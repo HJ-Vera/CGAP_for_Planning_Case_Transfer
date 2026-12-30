@@ -9,6 +9,7 @@ import copy
 import uuid
 from threading import RLock
 from report_delivery import write_text_atomic
+from router import should_continue
 from typing import Optional
 
 import numpy as np
@@ -43,6 +44,12 @@ class CheckpointManager:
                 }
             self.save(state, step_name)
 
+    @staticmethod
+    def _resumable(step, state):
+        if step == "generate_report" or state.get("review_status") == "pending":
+            return False
+        return step != "evaluation" or should_continue(state) != "review_pending"
+
     def save(self, state: dict, step_name: str):
         with self._lock:
             progress = self._progress()
@@ -60,6 +67,7 @@ class CheckpointManager:
             }, ensure_ascii=False, default=str))
             write_text_atomic(os.path.join(self.run_dir, "_meta.json"), json.dumps({
                 "run_id": self.run_id, "last_step": step_name,
+                "resumable": self._resumable(step_name, state),
                 "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "user_query": state.get("user_query", ""),
             }, ensure_ascii=False))
@@ -106,15 +114,25 @@ class CheckpointManager:
     @staticmethod
     def list_runs() -> list:
         """列出所有可恢复的运行"""
-        if not os.path.exists(CHECKPOINT_DIR):
+        directory = config.setting("CHECKPOINT_DIR", CHECKPOINT_DIR)
+        if not os.path.exists(directory):
             return []
         runs = []
-        for d in sorted(os.listdir(CHECKPOINT_DIR), reverse=True):
-            meta_path = os.path.join(CHECKPOINT_DIR, d, "_meta.json")
+        for d in sorted(os.listdir(directory), reverse=True):
+            meta_path = os.path.join(directory, d, "_meta.json")
             if os.path.exists(meta_path):
                 with open(meta_path, "r", encoding="utf-8") as f:
                     meta = json.load(f)
-                if meta.get("run_id") == d:
+                if meta.get("run_id") != d:
+                    continue
+                # 旧元数据不含终态，只有停在评审节点的记录需要读取完整快照。
+                if "resumable" not in meta:
+                    step = meta.get("last_step")
+                    state = {}
+                    if step == "evaluation":
+                        step, state = CheckpointManager(d).load_latest()
+                    meta["resumable"] = CheckpointManager._resumable(step, state or {})
+                if meta["resumable"]:
                     runs.append(meta)
         return runs
 

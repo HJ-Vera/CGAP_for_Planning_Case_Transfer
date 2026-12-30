@@ -27,7 +27,7 @@ import config
 from plan_execute.pe_workflow import build_plan_execute_workflow, visualize_pe_workflow
 
 
-async def main(user_query: str):
+async def main(user_query: str, *, raise_on_error=False):
     """运行 Plan-Execute 模式"""
     os.makedirs(config.setting("OUTPUT_DIR"), exist_ok=True)
 
@@ -90,6 +90,8 @@ async def main(user_query: str):
     except InterruptedError:
         raise
     except Exception as e:
+        if raise_on_error:
+            raise
         print(f"\n❌ 系统错误: {e}")
         traceback.print_exc()
         return None

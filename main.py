@@ -5,6 +5,7 @@
     1. 在 config.py 中设置 API Keys
     2. 将数据文件放入 data/ 目录
     3. 运行: python main.py
+    4. 分析退出码：0 已交付，1 运行失败，2 待人工复核（保留上次交付）
 
 系统功能:
     1. 智能解读本地数据表格
@@ -40,6 +41,7 @@ logging.getLogger('bs4.dammit').setLevel(logging.ERROR)
 
 import config
 from workflow import build_workflow, visualize_workflow
+from report_delivery import require_report, write_text_atomic
 from state import case_result_key, merge_case_results
 from pipeline import STAGES, MAX_REVIEW_ITERATIONS, REVIEW_PASSED
 from tools.search import (
@@ -119,7 +121,20 @@ def test_academic_search():
     print()
 
 
-async def main(user_query: str, resume_run_id: str = None):
+def _finish_run(result):
+    if result.get("review_status") == "pending":
+        print("方案待人工复核，未交付正式报告")
+        return result
+    report = require_report(result.get("final_report"))
+    report_path = os.path.join(config.setting("OUTPUT_DIR"), "planning_report.md")
+    write_text_atomic(report_path, report)
+    print("\n📊 最终报告\n")
+    print(report)
+    print(f"\n💾 报告已保存至: {report_path}")
+    return result
+
+
+async def main(user_query: str, resume_run_id: str = None, *, raise_on_error=False):
     """主函数，支持断点恢复"""
     os.makedirs(config.setting("OUTPUT_DIR"), exist_ok=True)
 
@@ -136,7 +151,7 @@ async def main(user_query: str, resume_run_id: str = None):
         if saved_state:
             print(f"\n🔄 从断点恢复: run_id={resume_run_id}, 上次完成步骤={last_step}")
             # 从已完成步骤的下一步开始
-            return await _resume_from_checkpoint(saved_state, last_step, ckpt)
+            return await _resume_from_checkpoint(saved_state, last_step, ckpt, raise_on_error=raise_on_error)
         else:
             print(f"⚠️ 未找到 run_id={resume_run_id} 的 checkpoint，将从头开始")
 
@@ -180,26 +195,13 @@ async def main(user_query: str, resume_run_id: str = None):
         tags=["urban-planning", "cli"],
     ):
         try:
-            result = await app.ainvoke(initial_state)
-
-            if result.get("review_status") == "pending":
-                print("方案待人工复核，未交付正式报告")
-                return result
-            print("\n" + "=" * 60)
-            print("📊 最终报告")
-            print("=" * 60 + "\n")
-            print(result["final_report"])
-
-            report_path = os.path.join(config.setting("OUTPUT_DIR"), "planning_report.md")
-            with open(report_path, "w", encoding="utf-8") as f:
-                f.write(result["final_report"])
-            print(f"\n💾 报告已保存至: {report_path}")
-
-            return result
+            return _finish_run(await app.ainvoke(initial_state))
 
         except InterruptedError:
             raise
         except Exception as e:
+            if raise_on_error:
+                raise
             print(f"\n❌ 系统错误: {e}")
             print(f"💡 可以用以下命令从断点恢复:")
             print(f"   python main.py --resume {ckpt.run_id}")
@@ -207,12 +209,15 @@ async def main(user_query: str, resume_run_id: str = None):
             return None
 
 
-async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt):
+async def _resume_from_checkpoint(saved_state: dict, last_step: str, ckpt, *, raise_on_error=False):
     try:
-        return await build_workflow(ckpt, completed_steps=ckpt.get_completed_steps()).ainvoke(saved_state)
+        app = build_workflow(ckpt, completed_steps=ckpt.get_completed_steps())
+        return _finish_run(await app.ainvoke(saved_state))
     except InterruptedError:
         raise
     except Exception:
+        if raise_on_error:
+            raise
         traceback.print_exc()
         return None
 
@@ -263,3 +268,5 @@ if __name__ == "__main__":
         result = asyncio.run(main(args.query, resume_run_id=args.resume))
         if result is None:
             raise SystemExit(1)
+        if result.get("review_status") == "pending":
+            raise SystemExit(2)

@@ -29,7 +29,7 @@ async def generate_final_report(state: AgentState) -> AgentState:
     print("="*60)
 
     # 根据实际模型调整token限制
-    llm = get_llm(max_tokens=100000)
+    llm = get_llm(max_tokens=100000, for_report=True)
 
     # ========== 第一步：整合所有案例分析 ==========
     print("\n📊 整合案例分析数据...")
@@ -222,16 +222,16 @@ async def generate_final_report(state: AgentState) -> AgentState:
 
         response = await llm.ainvoke(messages)
 
-        require_report(extract_content(response) if response else None)
+        report = require_report(extract_content(response, text_only=True))
         if response:
-            state["final_report"] = extract_content(response)
+            state["final_report"] = report
 
             print("\n✅ 报告生成完成")
-            print(f"📊 报告长度: {len(extract_content(response))} 字符")
+            print(f"📊 报告长度: {len(report)} 字符")
 
             # 分析报告内容
-            sections = extract_content(response).count("##")
-            references = sum(1 for line in extract_content(response).split('\n') if "案例" in line)
+            sections = report.count("##")
+            references = sum(1 for line in report.split('\n') if "案例" in line)
             print(f"📄 报告章节: {sections} 个")
             print(f"🔗 案例引用: {references} 处")
 

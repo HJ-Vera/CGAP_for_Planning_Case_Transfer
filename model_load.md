@@ -82,6 +82,8 @@ llm = get_llm("Gemini")
 llm = get_llm("opus")
 ```
 
+实验运行目录的 `meta.json` 通过 `report_model.llm_type` 和 `report_model.model_name` 记录正式报告生成客户端的类型和模型名。切换报告模型时请保留 `for_report=True`，例如 `get_llm("Gemini", for_report=True)`。尚未创建报告客户端的运行不会填入模型名。这个字段不包含检索、评审等辅助调用的模型。
+
 ### 3.2 本地 SBERT 模型（自动下载）
 
 项目中用于案例相似度计算的句子嵌入模型自动从 HuggingFace Hub 下载，模型名在 `config.py` 中定义：

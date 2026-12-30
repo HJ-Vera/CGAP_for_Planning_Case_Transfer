@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import config
 from llm import get_llm
+from services.llm_service import extract_content
 from report_delivery import require_report, report_fingerprint, write_text_atomic
 from experiments import RESULTS_DIR
 from experiments.exp_config import TEST_QUERIES, EXPERIMENTS
@@ -108,7 +109,8 @@ def run_single_experiment(exp_name: str, exp_cfg: dict, query: str, query_index:
             overrides[flag] = exp_cfg.get(key, True)
         overrides["USE_LLM_SELECTION"] = exp_cfg.get("use_llm_selection", exp_cfg.get("use_hybrid_retrieval", True))
         result["effective_config"] = overrides
-        with config.run_settings(overrides):
+        result["report_model"] = {}
+        with config.run_settings({**overrides, "REPORT_MODEL": result["report_model"]}):
             if mode == "single_llm":
                 metrics, report, state = _run_baseline(query)
             elif mode == "plan_execute":
@@ -257,7 +259,7 @@ def _run_baseline(query: str) -> tuple:
     from tools.data_loader import read_md_file
     from config import PLANNING_KNOWLEDGE_MD
 
-    llm = get_llm(max_tokens=30000)
+    llm = get_llm(max_tokens=30000, for_report=True)
     md_content = read_md_file(PLANNING_KNOWLEDGE_MD)
 
     start = time.time()
@@ -276,7 +278,7 @@ def _run_baseline(query: str) -> tuple:
     ])
 
     elapsed = time.time() - start
-    report = response.content
+    report = require_report(extract_content(response, text_only=True))
 
     metrics = {
         "llm_calls": 1,
@@ -295,7 +297,7 @@ def _run_workflow(query: str, exp_cfg: dict) -> tuple:
     start = time.time()
 
     from main import main as main_workflow
-    result = asyncio.run(main_workflow(query))
+    result = asyncio.run(main_workflow(query, raise_on_error=True))
 
     elapsed = time.time() - start
 
@@ -321,7 +323,7 @@ def _run_plan_execute(query: str, exp_cfg: dict) -> tuple:
     start = time.time()
 
     from main_pe import main as main_pe
-    result = asyncio.run(main_pe(query))
+    result = asyncio.run(main_pe(query, raise_on_error=True))
 
     elapsed = time.time() - start
 

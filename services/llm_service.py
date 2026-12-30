@@ -11,14 +11,22 @@ LLM_CONCURRENCY = 2
 _llm_semaphore = asyncio.Semaphore(LLM_CONCURRENCY)
 
 
-def extract_content(response):
-    """从 LLM 响应里取正文：接受 AIMessage（content 为 str 或内容块列表）或裸字符串。全仓唯一一份。"""
+def extract_content(response, *, text_only=False):
+    """提取响应内容。交付报告时用 text_only 排除推理、工具调用和非文本块。"""
     content = response.content if hasattr(response, 'content') else response
     if isinstance(content, str):
         return content
     elif isinstance(content, list):
         parts = []
         for block in content:
+            if text_only:
+                if isinstance(block, str):
+                    parts.append(block)
+                    continue
+                get = block.get if isinstance(block, dict) else lambda k: getattr(block, k, None)
+                if get("type") in (None, "text", "output_text") and not get("thought") and isinstance(get("text"), str):
+                    parts.append(get("text"))
+                continue
             if hasattr(block, 'text'):
                 parts.append(block.text)
             elif isinstance(block, dict) and 'text' in block:
@@ -27,7 +35,7 @@ def extract_content(response):
                 parts.append(str(block))
         return ' '.join(parts)
     else:
-        return str(content)
+        return "" if text_only else str(content)
 
 
 class LLMCallError(RuntimeError):

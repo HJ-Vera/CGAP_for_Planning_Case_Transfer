@@ -6,6 +6,7 @@ from langchain_openai import ChatOpenAI
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_anthropic import ChatAnthropic
 
+import config
 from config import (
     DEEPSEEK_API_KEY, DEEPSEEK_API_BASE,
     GOOGLE_API_KEY,
@@ -16,7 +17,17 @@ from config import (
 )
 
 
-def get_llm(type="default", max_tokens: int = 50000) -> ChatOpenAI:
+def get_llm(type="default", max_tokens: int = 50000, *, for_report=False):
+    """仅在实验生成正式报告时，记录当前客户端的模型标识。"""
+    client = _create_llm(type, max_tokens)
+    snapshot = config.setting("REPORT_MODEL", None) if for_report else None
+    if snapshot is not None:
+        name = getattr(client, "model_name", None) or getattr(client, "model", None)
+        snapshot.update(llm_type=type, model_name=name if isinstance(name, str) else None)
+    return client
+
+
+def _create_llm(type, max_tokens):
     """
     返回对应类型的 LLM 实例。
 
