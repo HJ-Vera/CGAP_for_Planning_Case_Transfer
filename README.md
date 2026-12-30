@@ -21,10 +21,10 @@
 <br>
 
 ## 产品演示与示例报告
----
+<br>
 
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/"><img src="images/cgap-demo.webp" width="75%" alt="CGAP 新田规划实录节选，情景解构、案例检索、差异分析、评估与报告生成"></a>
+  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/"><img src="images/cgap-demo.webp" width="70%" alt="CGAP 新田规划实录节选，情景解构、案例检索、差异分析、评估与报告生成"></a>
 </p>
 
 <p align="center">
@@ -60,27 +60,6 @@
   </tr>
 </table>
 
-<p align="center"><a href="example_output/">浏览报告源文件</a></p>
-
-
-<p align="center">
-  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/">
-    <img src="images/CGAP-封面.jpg" width="720" alt="CGAP 运行界面，左侧显示分析进度，右侧展示元朗新田规划报告">
-  </a>
-  <br>
-  <a href="https://www.bilibili.com/video/BV1Pg546HEGz/"><strong>▶ 观看 CGAP 操作演示（哔哩哔哩）</strong></a>
-</p>
-
-<br>
-
-四份报告均可在线阅读，无需安装。建议从深水埗读起，看看如何把外地经验转化为让居民更早参与旧区更新的具体建议。
-
-| 地区 | 规划问题 | 完整报告 |
-| --- | --- | --- |
-| **深水埗** | 旧区重建方案定稿前，居民怎样参与决策？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Sham%20Shui%20Po/index_en.html) |
-| **葵青** | 老旧公屋更新时，如何兼顾长者生活和社区就业？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Kwai%20Tsing/kwai_tsing_index_en.html) |
-| **新田** | 湿地的生态承载力如何影响科技城的开发规模？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/San%20Tin/san_tin_index_en.html) |
-| **流浮山** | 铁路尚未通车，科技园区如何应对通勤压力？ | [中文](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow.html) · [English](https://hj-vera.github.io/CGAP_for_Planning_Case_Transfer/example_output/Lau%20Fau%20Shan/query_19_workflow_en.html) |
 
 下载仓库后，也可以在 [example_output/](example_output/) 中打开对应的 HTML 文件。
 
